@@ -1,4 +1,4 @@
-import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as THREE from 'three';
 import {
@@ -28,6 +28,23 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     if (href.includes('gstatic')) link.crossOrigin = 'anonymous';
     document.head.appendChild(link);
   });
+}
+
+// Safe-area insets (env(safe-area-inset-*)) only report real values when the viewport meta
+// opts in to viewport-fit=cover. The HUD, joystick and minimap are all positioned with those
+// insets, so make sure the tag is present even though index.html isn't part of this file.
+if (typeof document !== 'undefined') {
+  try {
+    const vp = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
+    if (!vp) {
+      const meta = document.createElement('meta');
+      meta.name = 'viewport';
+      meta.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+      document.head.appendChild(meta);
+    } else if (!/viewport-fit/i.test(vp.content)) {
+      vp.content = `${vp.content}, viewport-fit=cover`;
+    }
+  } catch { /* non-fatal */ }
 }
 
   /* Base64-embedded brand art: keeps the component fully self-contained (no separate asset pipeline). */
@@ -1812,24 +1829,6 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     margin-top: 14px;
   }
 
-  .quest-briefing-npc {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    flex-shrink: 0;
-    width: 84px;
-  }
-
-  .quest-briefing-name {
-    font-size: 10px;
-    font-weight: 600;
-    color: #9ca7c4;
-    text-align: center;
-    line-height: 1.3;
-    overflow-wrap: break-word;
-  }
-
   .quest-briefing-statement {
     margin: 0;
     font-style: italic;
@@ -1892,6 +1891,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     text-shadow: 0 0 8px rgba(103, 205, 209, .7);
   }
   .holo-discovery-body {
+    overflow-wrap: break-word;
     color: #eaf6f5;
     font-size: 9px;
     line-height: 1.4;
@@ -1953,7 +1953,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
      quest tags, timers or rewards beyond the one-time first-visit bonus. */
   .npc-dialogue-panel { border-color: rgba(103, 205, 209, .55); }
   .npc-dialogue-eyebrow { color: var(--cyan); }
-  .npc-dialogue-head { display: flex; align-items: center; gap: 12px; margin: 6px 0 12px; }
+  .npc-dialogue-head { margin: 6px 0 12px; padding-right: 52px; /* clear of the 44px absolute close button (+8px gap) */ }
   .npc-dialogue-line { margin: 0 0 12px; line-height: 1.55; font-size: 14px; color: rgba(244, 240, 231, .92); }
   .npc-dialogue-reward { margin: 0 0 12px; font-size: 12px; color: var(--cyan); }
   .npc-dialogue-choices { display: grid; gap: 8px; margin-top: 10px; }
@@ -1965,6 +1965,76 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   .npc-lesson-answer { margin-top: 6px; font-size: 12px; line-height: 1.5; color: rgba(244, 240, 231, .88); }
   .npc-lesson-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .npc-lesson-actions .btn-secondary { padding: 5px 10px; font-size: 11px; }
+  /* =====================================================================================
+   * SHARED NPC PROFILE (sprite + name + role) — used by every NPC surface via <NpcProfile/>
+   * .npc-name-text is the reusable "name typography" rule: names take the width they need,
+   * wrap only when they must, and only at word boundaries (balanced so no orphan words);
+   * a single unbreakable over-long word still breaks rather than overflowing its card.
+   * The sprite is laid out in a box that matches the art's real footprint (~90x88 native px:
+   * the art is centred on the avatar's 54x84 box and overflows it sideways by sprite), scaled by
+   * --npc-sprite-scale — so every sprite occupies exactly the space it visually uses: no
+   * negative margins, no overlap, no clipping, and it lines up flush with the text beside it.
+   * ===================================================================================== */
+  .npc-name-text {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+    hyphens: none;
+  }
+  @supports (text-wrap: balance) {
+    .npc-name-text { text-wrap: balance; }
+  }
+  .npc-profile {
+    --npc-sprite-scale: .56;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .npc-profile-sprite {
+    position: relative;
+    flex: 0 0 auto;
+    width: calc(90px * var(--npc-sprite-scale));
+    height: calc(88px * var(--npc-sprite-scale));
+  }
+  /* .small included on purpose: must out-rank the legacy .pixel-avatar.small rule defined later in the sheet. */
+  .npc-profile-sprite .pixel-avatar.small {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 54px;
+    height: 84px;
+    margin: 0;
+    transform: translateX(-50%) scale(var(--npc-sprite-scale));
+    transform-origin: top center;
+  }
+  .npc-profile-text { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; }
+  .npc-profile-name { margin: 0; line-height: 1.18; }
+  .npc-profile-role { line-height: 1.3; }
+  .npc-profile--inline .npc-profile-name { font-size: clamp(19px, 4.6vw, 26px); }
+  /* Stacked: a flexible column beside the quote — wide enough for a natural name, never a sliver. */
+  .npc-profile--stacked {
+    --npc-sprite-scale: .5;
+    flex: 0 1 clamp(96px, 30%, 150px);
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    text-align: center;
+  }
+  .npc-profile--stacked .npc-profile-text { flex: 0 0 auto; width: 100%; justify-items: center; }
+  .npc-profile--stacked .npc-profile-name { font-size: 10.5px; font-weight: 600; color: #9ca7c4; line-height: 1.3; }
+  .quest-briefing-statement { flex: 1 1 0; min-width: 0; }
+  /* Very narrow portrait phones: sprite beside the name above the quote, instead of a 3-column squeeze. */
+  @media (max-width: 360px) and (orientation: portrait) {
+    .quest-briefing-intro { flex-wrap: wrap; }
+    .npc-profile--stacked { flex: 1 1 100%; flex-direction: row; justify-content: flex-start; gap: 10px; text-align: left; }
+    .npc-profile--stacked .npc-profile-text { flex: 1 1 0; width: auto; justify-items: start; }
+    .quest-briefing-statement { flex: 1 1 100%; }
+  }
+
   .holo-briefing-close {
     position: absolute;
     top: 14px;
@@ -2097,12 +2167,11 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     min-width: 0;
   }
 
+  /* Names wrap at word boundaries instead of being cut off with an ellipsis (see .npc-name-text). */
   .plate-name {
     font-size: clamp(9px, 2.4vw, 11px);
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.2;
     margin-bottom: 6px;
   }
 
@@ -2215,6 +2284,33 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     height: 130px;
     margin: 0 -2px 0;
     flex: 0 0 82px;
+  }
+
+  /* Live 3D fighter (BattleFighter3D). Fixed aspect so the canvas keeps the figure's proportions; the
+     wrapper's lunge / hit-react animations and brightness flash apply to it exactly as they did to the sprite. */
+  .battle-fighter-3d {
+    --bf-h: clamp(120px, 22vh, 168px);
+    display: block;
+    height: var(--bf-h);
+    width: calc(var(--bf-h) * .74);
+    max-width: 100%;
+    pointer-events: none;
+    filter: drop-shadow(0 10px 10px rgba(0, 0, 0, .28));
+  }
+
+  /* 3D portrait in NPC headers (quest briefing / conversation): a bit larger than the old sprite box so
+     hair, outfit and the carried prop stay recognisable. */
+  .npc-profile-sprite.has-portrait {
+    width: calc(120px * var(--npc-sprite-scale));
+    height: calc(120px * var(--npc-sprite-scale));
+  }
+  .npc-profile-sprite .character-portrait {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+    filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .3));
   }
 
   .battle-layout .combatant-fighter .teacher-enemy-avatar {
@@ -3553,6 +3649,28 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   .look-headwear.mortarboard { top: -14px; left: -12px; width: 66px; height: 9px; background: #1a1b26; border: 3px solid rgba(20, 22, 38, .9); transform: skewX(-8deg); }
   .look-headwear.mortarboard::before { content: ''; position: absolute; left: 14px; top: 6px; width: 30px; height: 10px; background: #1a1b26; border: 3px solid rgba(20, 22, 38, .9); z-index: -1; }
   .look-headwear.mortarboard::after { content: ''; position: absolute; right: 1px; top: 3px; width: 4px; height: 19px; background: var(--look-accent); }
+  /* Quest-giver role gear in the 2D portrait (briefing / battle) — mirrors the 3D outfit so the
+     character you meet in the campus is recognisably the one you talk to and fight. */
+  .pixel-avatar .pixel-hair.slicked { height: 15px; border-radius: 8px 8px 0 0; }
+  .pixel-avatar .pixel-hair.braid::after { content: ''; position: absolute; right: -9px; top: 10px; width: 9px; height: 36px; background: inherit; border: 3px solid rgba(20, 22, 38, .55); border-radius: 6px; }
+  .look-headwear.peakedcap { top: -11px; left: -5px; width: 52px; height: 15px; background: #1f2a44; border: 3px solid rgba(20, 22, 38, .6); border-radius: 8px 8px 2px 2px; }
+  .look-headwear.peakedcap::after { content: ''; position: absolute; left: 3px; bottom: -8px; width: 38px; height: 5px; background: #12182b; border-radius: 0 0 6px 6px; }
+  .look-headwear.sunhat { top: -8px; left: -16px; width: 76px; height: 12px; background: var(--look-accent); border: 3px solid rgba(20, 22, 38, .5); border-radius: 50%; }
+  .look-headwear.headphones { top: -4px; left: -9px; width: 60px; height: 26px; border: 4px solid var(--look-accent); border-bottom: 0; border-radius: 30px 30px 0 0; }
+  .look-headwear.laurel { top: -3px; left: -5px; width: 52px; height: 8px; border: 3px solid var(--look-accent); border-radius: 6px; }
+  .look-headwear.skullcap { top: -9px; left: 5px; width: 32px; height: 12px; background: var(--look-accent); border: 3px solid rgba(20, 22, 38, .55); border-radius: 14px 14px 2px 2px; }
+  .look-outfit { position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit; }
+  .look-outfit.labcoat, .look-outfit.trench, .look-outfit.cardigan, .look-outfit.suit, .look-outfit.blazer, .look-outfit.robe, .look-outfit.gown, .look-outfit.cape { background: linear-gradient(90deg, transparent 0 36%, var(--look-trim) 36% 64%, transparent 64%); opacity: .9; }
+  .look-outfit.suit { background: linear-gradient(90deg, transparent 0 40%, var(--look-trim) 40% 60%, transparent 60%); }
+  .look-outfit.cape, .look-outfit.robe, .look-outfit.gown { box-shadow: inset 0 -10px 0 var(--look-trim); }
+  .look-outfit.hivis { background: var(--look-trim); opacity: .85; clip-path: polygon(0 0, 28% 0, 28% 100%, 0 100%, 0 0, 72% 0, 100% 0, 100% 100%, 72% 100%); }
+  .look-outfit.hivis::after, .look-outfit.utility::after, .look-outfit.waistcoat::after, .look-outfit.sweater::after { content: ''; position: absolute; inset: 0; background: var(--look-trim); opacity: .55; }
+  .look-outfit.tracksuit { background: linear-gradient(90deg, var(--look-trim) 0 10%, transparent 10% 90%, var(--look-trim) 90%); }
+  .look-outfit.varsity, .look-outfit.jersey { background: linear-gradient(90deg, var(--look-trim) 0 18%, transparent 18% 82%, var(--look-trim) 82%); }
+  .look-outfit.pinafore { background: linear-gradient(90deg, var(--look-trim) 0 20%, transparent 20% 80%, var(--look-trim) 80%); }
+  .look-pack { position: absolute; z-index: 1; right: -9px; top: 4px; width: 12px; height: 28px; background: var(--look-pack); border: 3px solid rgba(20, 22, 38, .55); border-radius: 4px; pointer-events: none; }
+  .look-pack.satchel { top: auto; bottom: 4px; width: 16px; height: 14px; right: -12px; }
+  .look-pack.field { height: 34px; width: 14px; right: -11px; }
   .look-neck { position: absolute; z-index: 4; pointer-events: none; }
   .look-neck.tie { top: 2px; left: 50%; width: 9px; height: 34px; transform: translateX(-50%); background: var(--look-accent); border: 2px solid rgba(20, 22, 38, .9); clip-path: polygon(20% 0, 80% 0, 100% 68%, 50% 100%, 0 68%); }
   .look-neck.bowtie { top: 2px; left: 50%; width: 20px; height: 12px; transform: translateX(-50%); background: var(--look-accent); clip-path: polygon(0 0, 45% 25%, 50% 0, 55% 25%, 100% 0, 70% 100%, 50% 70%, 30% 100%); }
@@ -4133,6 +4251,66 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   @media (min-width: 641px) {
     .campus-prompt { padding: 7px 14px; font-size: 10px; border-radius: 7px; box-shadow: 0 0 18px rgba(103, 205, 209, .2); }
   }
+
+  /* --- Quest NPC proximity card: name, quest title, status and the interact control.
+     Desktop: bottom-centre with a [E] key hint. Touch: a large INTERACT button on the right
+     (thumb side), clear of the left joystick. --- */
+  .campus-prompt.campus-npc-card {
+    top: auto;
+    bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 14px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(320px, calc(100% - 24px));
+    padding: 10px 12px 12px;
+    font: 12px var(--app-font-mono);
+    text-align: left;
+    cursor: default;
+    border-radius: 10px;
+    border-color: rgba(103, 205, 209, .55);
+    z-index: 9;
+  }
+  .campus-npc-card[data-tone="available"] { border-color: rgba(255, 200, 61, .75); box-shadow: 0 0 18px rgba(255, 200, 61, .22); }
+  .campus-npc-card[data-tone="active"] { border-color: rgba(181, 131, 255, .75); box-shadow: 0 0 18px rgba(181, 131, 255, .2); }
+  .campus-npc-card[data-tone="done"] { border-color: rgba(74, 222, 128, .7); box-shadow: 0 0 18px rgba(74, 222, 128, .18); }
+  .campus-npc-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .campus-npc-card-name { font-weight: 700; font-size: 13px; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+  .campus-npc-card-status { flex: none; font-size: 9px; letter-spacing: .08em; padding: 2px 6px; border-radius: 999px; border: 1px solid currentColor; }
+  .campus-npc-card[data-tone="available"] .campus-npc-card-status { color: #ffc83d; }
+  .campus-npc-card[data-tone="active"] .campus-npc-card-status { color: #b583ff; }
+  .campus-npc-card[data-tone="done"] .campus-npc-card-status { color: #4ade80; }
+  .campus-npc-card-quest { margin-top: 3px; font-size: 11px; line-height: 1.35; color: #cfd6ea; overflow-wrap: anywhere; }
+  .campus-npc-card-btn {
+    margin-top: 9px; width: 100%; min-height: 40px; padding: 8px 12px;
+    border-radius: 8px; border: 1px solid rgba(255, 200, 61, .8);
+    background: rgba(255, 200, 61, .14); color: #ffe39a;
+    font: 700 12px var(--app-font-mono); letter-spacing: .08em;
+    cursor: pointer; touch-action: manipulation;
+  }
+  .campus-npc-card-btn:hover, .campus-npc-card-btn:focus-visible { background: rgba(255, 200, 61, .26); outline: none; }
+  .campus-npc-card[data-tone="npc"] .campus-npc-card-btn, .campus-npc-card[data-tone="done"] .campus-npc-card-btn { border-color: rgba(103, 205, 209, .7); background: rgba(103, 205, 209, .12); color: #bff3f4; }
+  @media (pointer: coarse) {
+    .campus-prompt.campus-npc-card {
+      left: auto; transform: none;
+      right: max(12px, env(safe-area-inset-right, 0px));
+      bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+      width: min(210px, calc(100% - 170px));
+    }
+    .campus-npc-card-btn { min-height: 48px; font-size: 14px; background: rgba(255, 200, 61, .9); color: #2a1a02; border-color: #ffc83d; }
+    .campus-npc-card[data-tone="npc"] .campus-npc-card-btn, .campus-npc-card[data-tone="done"] .campus-npc-card-btn { background: rgba(103, 205, 209, .9); color: #06272a; border-color: #67cdd1; }
+  }
+
+  /* Quest dialogue: description / objectives / rewards */
+  .quest-dialogue-section { margin-top: 10px; }
+  .quest-dialogue-label { font: 700 10px var(--app-font-mono); letter-spacing: .12em; color: var(--amber); margin-bottom: 6px; }
+  .quest-dialogue-desc { margin: 0; font-size: 13px; line-height: 1.5; color: rgba(244, 240, 231, .9); }
+  .quest-objectives { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 12px; line-height: 1.4; }
+  .quest-objectives li { display: flex; gap: 7px; align-items: flex-start; }
+  .quest-objectives li svg { flex: none; margin-top: 2px; color: var(--cyan); }
+  .quest-status-pill { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font: 700 10px var(--app-font-mono); letter-spacing: .08em; vertical-align: middle; border: 1px solid currentColor; }
+  .quest-status-pill.available { color: #ffc83d; }
+  .quest-status-pill.active { color: #b583ff; }
+  .quest-status-pill.done { color: #4ade80; }
+  .quest-dialogue-rewards { display: flex; gap: 8px; flex-wrap: wrap; }
   .campus-tap-start {
     position: absolute;
     top: 50%;
@@ -4303,6 +4481,92 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     .campus-joystick-zone { width: 104px; height: 104px; }
   }
 
+  /* ===== Immersive / landscape hardening =====
+     - html/body.derioux-immersive: no pull-to-refresh or rubber-banding while playing.
+     - Landscape phones are short (often 320-430px tall): compact the HUD and touch controls
+       by *height*, not width, so a straight-sided 844x390 phone gets the same treatment as a
+       667x375 one. The joystick re-measures itself in JS, so resizing its box here is safe.
+     - Rotate prompt + fullscreen pill rendered by <GameSessionGuard>. */
+  html.derioux-immersive, body.derioux-immersive {
+    overscroll-behavior: none;
+    overflow: hidden;
+    height: 100%;
+  }
+  .main-area.main-area--immersive { overscroll-behavior: contain; }
+  .campus-frame {
+    touch-action: none;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  @media (orientation: landscape) and (max-height: 430px) {
+    .campus-hud-bar {
+      top: max(6px, env(safe-area-inset-top, 0px));
+      left: max(10px, env(safe-area-inset-left, 0px));
+      right: max(10px, env(safe-area-inset-right, 0px));
+    }
+    .campus-hud-row .campus-chip { padding: 2px 6px; font-size: 8.5px; }
+    .campus-minimap { width: 84px; max-width: 84px; }
+    .campus-joystick-zone {
+      width: 92px; height: 92px;
+      left: max(12px, env(safe-area-inset-left, 0px));
+      bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    }
+    .campus-prompt { bottom: max(10px, env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 240px); }
+    .holo-discovery-card { width: min(280px, calc(100% - 260px)); }
+  }
+  .rotate-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+    background: rgba(5, 7, 13, .97);
+    color: #f4f0e7;
+    text-align: center;
+    touch-action: none;
+  }
+  .rotate-overlay-card { max-width: 320px; display: grid; gap: 12px; justify-items: center; }
+  .rotate-overlay-card strong { font-size: 18px; letter-spacing: .02em; }
+  .rotate-overlay-card span, .rotate-overlay-card small { font-size: 13px; line-height: 1.5; color: rgba(244, 240, 231, .72); }
+  .rotate-overlay-icon svg { width: 64px; height: 64px; color: var(--amber); animation: rotate-hint 2.6s ease-in-out infinite; }
+  @keyframes rotate-hint {
+    0%, 15% { transform: rotate(0deg); }
+    55%, 85% { transform: rotate(-90deg); }
+    100% { transform: rotate(0deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { .rotate-overlay-icon svg { animation: none; } }
+  .rotate-overlay-btn {
+    margin-top: 4px;
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--amber);
+    color: #1b1406;
+    font-weight: 700;
+    font-size: 13px;
+    min-height: 40px;
+  }
+  .fs-resume-pill {
+    position: fixed;
+    left: 50%;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 99990;
+    padding: 8px 14px;
+    border: 1px solid rgba(103, 205, 209, .55);
+    border-radius: 999px;
+    background: rgba(8, 12, 22, .82);
+    color: #f4f0e7;
+    font-size: 11px;
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+    min-height: 34px;
+  }
+
   /* ===== PHONE (<=640px) ===== */
   @media (max-width: 640px) {
     .derioux-shell {
@@ -4464,9 +4728,6 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     .quest-briefing-leave-top {
       display: none;
     }
-    .quest-briefing-reward {
-      display: none;
-    }
     .quest-briefing-topic {
       gap: 8px 12px;
       margin-top: 6px;
@@ -4476,13 +4737,6 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       padding: 10px 12px;
       gap: 8px;
       margin-top: 10px;
-    }
-    .quest-briefing-npc {
-      width: 64px;
-    }
-    .quest-briefing-npc .pixel-avatar.small {
-      transform: scale(.4);
-      margin: -22px -20px;
     }
     .quest-briefing-statement {
       font-size: 12px;
@@ -4669,8 +4923,11 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     .holo-briefing-panel > .page-title { font-size: clamp(19px, 4.5vw, 25px) !important; }
     .holo-briefing-panel .quest-briefing-topic { font-size: 10px; gap: 5px 9px; }
     .holo-briefing-panel .quest-briefing-intro { margin-top: 6px; padding: 7px 9px; gap: 7px; }
-    .holo-briefing-panel .quest-briefing-npc { width: 56px; }
-    .holo-briefing-panel .quest-briefing-npc .pixel-avatar.small { transform: scale(.34); margin: -27px -25px; }
+    .npc-profile { --npc-sprite-scale: .4; }
+    .npc-profile--stacked { flex-basis: clamp(88px, 26%, 132px); }
+    .npc-profile--inline .npc-profile-name { font-size: clamp(15px, 3.2vw, 19px); }
+    .npc-profile--inline .npc-profile-role { font-size: 11px; line-height: 1.25; }
+    .npc-dialogue-head { margin: 2px 0 8px; }
     .holo-briefing-panel .quest-briefing-statement { font-size: 11px; line-height: 1.25; }
     .holo-briefing-panel .quest-briefing-meta { margin-top: 6px; padding: 6px 8px; }
     .holo-briefing-panel .quest-tags { gap: 5px; }
@@ -4681,7 +4938,6 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
 
   @media (max-width: 430px) {
     .holo-briefing-panel { padding: 12px; }
-    .holo-briefing-panel .quest-briefing-reward { display: none; }
     .holo-briefing-panel .quest-briefing-actions { display: grid; grid-template-columns: 1fr 1fr; }
     .holo-briefing-panel .quest-briefing-actions button { justify-content: center; }
   }
@@ -4907,10 +5163,10 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     look?: CharacterLook;
   };
   type CharacterLook = {
-    hairStyle?: 'short' | 'long' | 'curly' | 'bald' | 'bun' | 'ponytail' | 'afro' | 'spiky' | 'sidepart' | 'buzz';
+    hairStyle?: 'short' | 'long' | 'curly' | 'bald' | 'bun' | 'ponytail' | 'afro' | 'spiky' | 'sidepart' | 'buzz' | 'slicked' | 'braid';
     facial?: 'beard' | 'mustache' | 'goatee';
     glasses?: 'round' | 'square' | 'goggles';
-    headwear?: 'cap' | 'beanie' | 'headband' | 'mortarboard';
+    headwear?: 'cap' | 'beanie' | 'headband' | 'mortarboard' | 'peakedcap' | 'sunhat' | 'headphones' | 'laurel' | 'skullcap';
     neckwear?: 'tie' | 'bowtie' | 'scarf' | 'lanyard' | 'whistle';
     badge?: boolean;
     brows?: 'thin' | 'thick';
@@ -4920,8 +5176,22 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     topHex?: string; bottomHex?: string; shoeHex?: string;
     // Color of the headwear / neckwear / badge accent.
     accentHex?: string;
-    build?: 'slim' | 'average' | 'broad';
+    build?: 'slim' | 'average' | 'broad' | 'stocky' | 'lanky';
     height?: number;
+    // --- Quest-giver identity (only authored quest NPCs carry these; ordinary NPCs and the
+    // player never do, which is what keeps their silhouettes apart) -------------------------
+    /** Recognisable in-world role, e.g. "Campus Guard". Shown on the NPC card and briefing. */
+    archetype?: string;
+    /** Role garment layered over the body: changes the silhouette, not just the colour. */
+    outfit?: 'blazer' | 'pinafore' | 'sweater' | 'gown' | 'hivis' | 'labcoat' | 'waistcoat' | 'trench' | 'utility' | 'tracksuit' | 'cardigan' | 'suit' | 'cape' | 'varsity' | 'jersey' | 'robe';
+    backpack?: 'school' | 'field' | 'satchel';
+    /** Hand-held role prop (right hand). */
+    prop?: 'clipboard' | 'tablet' | 'book' | 'folder' | 'scroll' | 'flask' | 'baton' | 'compass' | 'megaphone' | 'pointer' | 'stopwatch' | 'staff' | 'trophy' | 'orb';
+    /** Idle animation played in the 3D campus. */
+    idle?: 'read' | 'wave' | 'tap' | 'cross' | 'scan' | 'swirl' | 'pace' | 'nod' | 'lookout' | 'stretch' | 'sway' | 'check' | 'float' | 'hop' | 'cheer' | 'lean';
+    faceMark?: 'freckles' | 'scar' | 'mole';
+    /** Secondary garment colour (vest, lining, stripes, cape…) and backpack colour. */
+    trimHex?: string; packHex?: string;
   };
   type Profile = { name: string; email: string; strand: string; avatar: AvatarConfig };
   type Quest = { id: string; title: string; meta: string; rewardXp: number; rewardCoins: number; done: boolean };
@@ -4948,7 +5218,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   type ShopItem = { id: string; name: string; copy: string; price: number; icon: typeof Crosshair; category: 'Gear' | 'Consumables' | 'Cosmetics'; requiredQuestId?: string };
   type PlayerPreferences = { sound: boolean; encounterFeedback: boolean };
   type SavedCampusPosition = { x: number; y: number; angle: number; pitch: number; cameraDistance: number; savedAt: number };
-  type GameState = { coins: number; xp: number; quests: Quest[]; owned: string[]; equipped: string | null; studyMinutes: number; activityDates: string[]; subjectMastery: Record<string, { correct: number; total: number }>; defeatedChallengerIds: string[]; challengerScores: Record<string, ChallengerScore>; preferences: PlayerPreferences; questionHistory: QuestionHistoryEntry[]; tutorialCompleted: boolean; tutorialStarted: boolean;
+  type GameState = { coins: number; xp: number; quests: Quest[]; owned: string[]; equipped: string | null; studyMinutes: number; activityDates: string[]; subjectMastery: Record<string, { correct: number; total: number }>; defeatedChallengerIds: string[]; acceptedChallengerIds?: string[]; challengerScores: Record<string, ChallengerScore>; preferences: PlayerPreferences; questionHistory: QuestionHistoryEntry[]; tutorialCompleted: boolean; tutorialStarted: boolean;
     // Where the player last stood in the campus (world position + camera orientation),
     // saved periodically and on exit so a return/refresh/re-login resumes there instead
     // of the default spawn. Optional: new players and legacy accounts simply don't have
@@ -5357,18 +5627,43 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
    * calls are wrapped and best-effort: if either is unavailable or blocked, the battle
    * still plays fine windowed/portrait, it just skips the immersive treatment.
    */
+  // Phones/tablets only: a coarse primary pointer (or touch points) on a screen whose short
+  // side is tablet-sized or smaller. Desktops/laptops never get the rotate prompt.
+  const isTouchPrimaryDevice = (): boolean => {
+    if (typeof window === 'undefined') return false;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const hasTouch = 'ontouchstart' in window && (navigator.maxTouchPoints ?? 0) > 0;
+    const shortSide = Math.min(window.screen?.width ?? 9999, window.screen?.height ?? 9999);
+    return (coarse || hasTouch) && shortSide <= 900;
+  };
+  const isPortraitViewport = (): boolean => typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+  const isFullscreenNow = (): boolean => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return !!(document.fullscreenElement || doc.webkitFullscreenElement);
+  };
+  const fullscreenSupported = (): boolean => {
+    const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    return !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  };
+  /** Best-effort landscape lock. Resolves true only if the browser actually accepted it. */
+  const tryLockLandscape = async (): Promise<boolean> => {
+    try {
+      const orientation = window.screen?.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
+      if (!orientation?.lock) return false;
+      await orientation.lock('landscape');
+      return true;
+    } catch { return false; /* not fullscreen, unsupported (iOS Safari), or denied */ }
+  };
+
   const enterImmersiveBattle = async () => {
     try {
       const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
-      if (!document.fullscreenElement) {
+      if (!isFullscreenNow()) {
         if (root.requestFullscreen) await root.requestFullscreen();
         else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
       }
     } catch { /* fullscreen can be denied (desktop without a gesture, iframe, etc.) — non-fatal */ }
-    try {
-      const orientation = window.screen?.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
-      if (orientation?.lock) await orientation.lock('landscape');
-    } catch { /* orientation lock needs fullscreen + mobile support — non-fatal elsewhere */ }
+    await tryLockLandscape();
   };
 
   const exitImmersiveBattle = () => {
@@ -5382,6 +5677,83 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
         else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
       }
+    } catch { /* ignore */ }
+  };
+
+  /* =====================================================================================
+   * SESSION RECOVERY (sessionStorage)
+   * Progress, XP, level and discovered items already live in Firestore. What a reload loses
+   * is the *session*: which screen/stage the player was on, which NPC/challenger they were
+   * talking to, and exactly where they stood and which way they were looking. sessionStorage
+   * is per-tab, synchronous (so it survives pagehide, unlike a network write) and is wiped
+   * when the tab closes — exactly the lifetime wanted for "resume where I left off".
+   * ===================================================================================== */
+  type QuestStage = 'list' | 'roaming' | 'briefing' | 'battle' | 'conversation';
+  type SessionSnapshot = {
+    uid: string; screen: Screen; questStage: QuestStage;
+    foundChallengerId: string | null; talkingNpcId: string | null; npcFirstVisit: boolean;
+    returnPosition: CampusReturnPosition | null; savedAt: number;
+  };
+  const SESSION_SNAPSHOT_KEY = 'derioux.session.v1';
+  const LIVE_POSITION_KEY = 'derioux.campus.live.v1';
+  const SESSION_SCREENS: Screen[] = ['dashboard', 'quests', 'shop', 'achievements', 'profile'];
+  const SESSION_STAGES: QuestStage[] = ['list', 'roaming', 'briefing', 'battle', 'conversation'];
+  const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+  const readSessionSnapshot = (uid: string): SessionSnapshot | null => {
+    try {
+      const raw = window.sessionStorage.getItem(SESSION_SNAPSHOT_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw) as Partial<SessionSnapshot> | null;
+      if (!p || p.uid !== uid) return null;
+      if (!p.screen || !SESSION_SCREENS.includes(p.screen)) return null;
+      if (!p.questStage || !SESSION_STAGES.includes(p.questStage)) return null;
+      const rp = p.returnPosition;
+      const returnPosition = rp && isFiniteNum(rp.x) && isFiniteNum(rp.y) && isFiniteNum(rp.angle) ? { x: rp.x, y: rp.y, angle: rp.angle } : null;
+      return {
+        uid, screen: p.screen, questStage: p.questStage,
+        foundChallengerId: typeof p.foundChallengerId === 'string' ? p.foundChallengerId : null,
+        talkingNpcId: typeof p.talkingNpcId === 'string' ? p.talkingNpcId : null,
+        npcFirstVisit: !!p.npcFirstVisit, returnPosition, savedAt: isFiniteNum(p.savedAt) ? p.savedAt : 0,
+      };
+    } catch { return null; }
+  };
+  const writeSessionSnapshot = (snap: SessionSnapshot) => {
+    try { window.sessionStorage.setItem(SESSION_SNAPSHOT_KEY, JSON.stringify(snap)); } catch { /* storage full / blocked (private mode) */ }
+  };
+  const liveKeyFor = (scope: string) => `${LIVE_POSITION_KEY}.${scope}`;
+  const readLivePosition = (scope?: string): SavedCampusPosition | null => {
+    if (!scope) return null;
+    try {
+      const raw = window.sessionStorage.getItem(liveKeyFor(scope));
+      if (!raw) return null;
+      const p = JSON.parse(raw) as Partial<SavedCampusPosition> | null;
+      if (!p || !isFiniteNum(p.x) || !isFiniteNum(p.y) || !isFiniteNum(p.angle)) return null;
+      return {
+        x: p.x, y: p.y, angle: p.angle,
+        pitch: isFiniteNum(p.pitch) ? p.pitch : 0,
+        cameraDistance: isFiniteNum(p.cameraDistance) ? p.cameraDistance : 0,
+        savedAt: isFiniteNum(p.savedAt) ? p.savedAt : 0,
+      };
+    } catch { return null; }
+  };
+  const writeLivePosition = (scope: string | undefined, pos: SavedCampusPosition) => {
+    if (!scope) return;
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    try {
+      window.sessionStorage.setItem(liveKeyFor(scope), JSON.stringify({
+        x: r3(pos.x), y: r3(pos.y), angle: r3(pos.angle), pitch: r3(pos.pitch), cameraDistance: r3(pos.cameraDistance), savedAt: pos.savedAt,
+      }));
+    } catch { /* ignore */ }
+  };
+  const clearGameSession = () => {
+    try {
+      const doomed: string[] = [];
+      for (let i = 0; i < window.sessionStorage.length; i++) {
+        const k = window.sessionStorage.key(i);
+        if (k && (k === SESSION_SNAPSHOT_KEY || k.startsWith(LIVE_POSITION_KEY))) doomed.push(k);
+      }
+      doomed.forEach((k) => window.sessionStorage.removeItem(k));
     } catch { /* ignore */ }
   };
 
@@ -5622,6 +5994,757 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     return <div className="hero-logo"><img src={LOGO_HERO} alt="DERIOUX Explorer's Academy" /></div>;
   }
 
+
+  // ===================================================================================
+  // SHARED 3D CHARACTER RIG — one body model for the campus, the quest briefing and battle.
+  //
+  // Root cause of the "Owens turns into a different person in battle" bug: the campus drew every
+  // character with the real 3D rig below (sweater, cross-body strap, satchel, clipboard, brows,
+  // grin, hair…), but the briefing and the battle drew the very same AvatarConfig with the flat
+  // CSS `AvatarFigure`, which cannot express most of that gear and drifts in colour and proportions.
+  // `makeHumanoid` now lives at module scope (it never depended on anything inside the campus
+  // effect) so the battle arena and the briefing portrait build the *identical* model from the
+  // *identical* AvatarConfig — see BattleFighter3D and renderCharacterPortrait below.
+  // ===================================================================================
+  // --- humanoid builder shared by every challenger, guide and the player's own body -
+  const TOP_COLOR_HEX: Record<AvatarConfig['topColor'], number> = { indigo: 0x4b4fbb, coral: 0xc6565d, cyan: 0x267b8d, gold: 0xaf752e };
+  const BOTTOM_COLOR_HEX: Record<AvatarConfig['bottomType'], number> = { pants: 0x2b2f3d, shorts: 0x3a3f52, skirt: 0x40303a };
+  const SHOE_COLOR_HEX: Record<AvatarConfig['shoes'], number> = { dark: 0x1c1c22, white: 0xe8e4d8, amber: 0xb9782f };
+  function makeHumanoid(cfg: AvatarConfig, accentEmissive?: number): THREE.Group {
+    const g = new THREE.Group();
+    const look = cfg.look; // authored Challenger / NPC details; undefined for the player
+    const skinMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.skin), roughness: 0.7 });
+    const topMat = new THREE.MeshStandardMaterial({ color: look?.topHex ? new THREE.Color(look.topHex) : TOP_COLOR_HEX[cfg.topColor], roughness: 0.65, emissive: accentEmissive ?? 0x000000, emissiveIntensity: accentEmissive ? 0.25 : 0 });
+    const bottomMat = new THREE.MeshStandardMaterial({ color: look?.bottomHex ? new THREE.Color(look.bottomHex) : BOTTOM_COLOR_HEX[cfg.bottomType], roughness: 0.75 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: look?.shoeHex ? new THREE.Color(look.shoeHex) : SHOE_COLOR_HEX[cfg.shoes], roughness: 0.6 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.hairColor), roughness: 0.55 });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 4, 8), topMat);
+    torso.position.y = 0.98;
+    // Slightly broadens the shoulder/chest line and narrows the waist without moving
+    // the torso mesh itself (so the arm pivots, which are separate objects positioned
+    // independently below, stay exactly where the walk animation expects them) — a
+    // plain uniform capsule reads as a soft cylinder; this gentle per-gender taper
+    // reads as an actual ribcage/shoulder line instead.
+    const buildW = look?.build === 'broad' ? 1.12 : look?.build === 'stocky' ? 1.22 : look?.build === 'slim' ? 0.9 : look?.build === 'lanky' ? 0.82 : 1;
+    torso.scale.set((cfg.gender === 'feminine' ? 1.02 : 1.1) * buildW, 1, cfg.gender === 'feminine' ? 0.92 : 1);
+    // Short neck so the head doesn't look like it's resting directly on the collar —
+    // purely a fill piece between torso top (~1.38) and the head sphere below.
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 8), skinMat);
+    neck.position.y = 1.36;
+    // A slightly smaller, less bobble-headed sphere than before — closer to an adult
+    // head-to-body ratio while staying simple/low-poly.
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), skinMat);
+    head.position.y = 1.445;
+    g.add(torso, neck, head);
+
+    // Two small eyes on the front (+Z) face of the head, so a standing NPC actually has
+    // a legible "front" once it's rotated to face a given direction — previously the
+    // whole body was rotationally symmetric and facing was invisible regardless of dir.
+    const eyeMat = new THREE.MeshStandardMaterial({ color: look?.eyeColor ? new THREE.Color(look.eyeColor) : 0x241d1a, roughness: 0.4 });
+    const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.05, head.position.y + 0.01, 0.128);
+    const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.05, head.position.y + 0.01, 0.128);
+    g.add(eyeL, eyeR);
+
+    const hairStyle = look?.hairStyle ?? cfg.hair;
+    if (hairStyle !== 'bald') {
+      if (hairStyle === 'afro') {
+        const afro = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 12, 0, Math.PI * 2, 0, 2.2), hairMat);
+        afro.position.y = head.position.y + 0.05;
+        g.add(afro);
+      } else {
+        const capAngle = hairStyle === 'long' ? 2.4 : hairStyle === 'buzz' ? 1.55 : hairStyle === 'slicked' ? 1.7 : 1.9;
+        const hair = new THREE.Mesh(new THREE.SphereGeometry(hairStyle === 'buzz' ? 0.146 : 0.15, 12, 10, 0, Math.PI * 2, 0, capAngle), hairMat);
+        hair.position.y = head.position.y + (hairStyle === 'buzz' ? 0.025 : 0.045);
+        if (hairStyle === 'long') { const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.32, 4, 6), hairMat); back.position.y = 1.32; g.add(back); }
+        if (hairStyle === 'ponytail') {
+          const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.26, 4, 6), hairMat);
+          tail.position.set(0, head.position.y - 0.1, -0.17); tail.rotation.x = -0.25;
+          g.add(tail);
+        }
+        if (hairStyle === 'bun') {
+          const bun = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), hairMat);
+          bun.position.set(0, head.position.y + 0.185, -0.03);
+          g.add(bun);
+        }
+        if (hairStyle === 'spiky') {
+          const spikeGeo = new THREE.ConeGeometry(0.03, 0.09, 5);
+          for (let i = 0; i < 7; i++) {
+            const a = (i / 7) * Math.PI * 2;
+            const spike = new THREE.Mesh(spikeGeo, hairMat);
+            const r = i === 0 ? 0 : 0.085;
+            spike.position.set(Math.cos(a) * r, head.position.y + 0.17 - (i === 0 ? 0 : 0.02), Math.sin(a) * r);
+            if (i !== 0) { spike.rotation.z = -Math.cos(a) * 0.5; spike.rotation.x = Math.sin(a) * 0.5; }
+            g.add(spike);
+          }
+        }
+        if (hairStyle === 'braid') {
+          for (let i = 0; i < 5; i++) {
+            const seg = new THREE.Mesh(new THREE.SphereGeometry(0.046 - i * 0.005, 8, 6), hairMat);
+            seg.position.set(0, head.position.y - 0.07 - i * 0.085, -0.15 - i * 0.012);
+            g.add(seg);
+          }
+        }
+        if (hairStyle === 'sidepart') {
+          const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.06), hairMat);
+          fringe.position.set(-0.045, head.position.y + 0.1, 0.115); fringe.rotation.z = 0.35;
+          g.add(fringe);
+        }
+        g.add(hair);
+      }
+    }
+
+    // Legs and arms swing from real hip/shoulder pivots (empty Groups placed at the
+    // joint height), with the limb mesh — and, for legs, the shoe — as children offset
+    // *below* that pivot. Rotating the pivot therefore carries the whole limb (foot
+    // included) through the swing together, the same way a real leg or arm moves from
+    // its joint. Previously the leg capsule and shoe were separate, independently-placed
+    // siblings: rotating the leg mesh spun it around its own midpoint while the shoe
+    // stayed glued to the floor, which is what produced the "gliding/ice-skating" look
+    // instead of a walk — the feet never actually moved with the legs. The final world
+    // position of every mesh below is unchanged from before, so the idle/standing pose
+    // looks identical; only the pivot origin used for animation has moved to the joint.
+    const legGeo = new THREE.CapsuleGeometry(0.085, 0.42, 4, 6);
+    const legLen = 0.42 + 2 * 0.085; // full capsule height including the rounded caps
+    const hipY = 0.715; // matches the previous leg capsule's top (0.42 + legLen/2)
+    const shoeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.2);
+    function makeLeg(xOff: number): THREE.Group {
+      const pivot = new THREE.Group();
+      pivot.position.set(xOff, hipY, 0);
+      const leg = new THREE.Mesh(legGeo, bottomMat);
+      leg.position.y = -legLen / 2;
+      const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+      shoe.position.set(0, 0.06 - hipY, 0.03); // world y=0.06 at rest, same as before
+      pivot.add(leg, shoe);
+      return pivot;
+    }
+    const legPivotL = makeLeg(-0.095);
+    const legPivotR = makeLeg(0.095);
+    g.add(legPivotL, legPivotR);
+
+    const armGeo = new THREE.CapsuleGeometry(0.055, 0.38, 4, 6);
+    const armLen = 0.38 + 2 * 0.055;
+    const shoulderY = 0.95 + armLen / 2; // matches the previous arm capsule's top
+    function makeArm(xOff: number): { pivot: THREE.Group; mesh: THREE.Mesh } {
+      const pivot = new THREE.Group();
+      pivot.position.set(xOff, shoulderY, 0);
+      const mesh = new THREE.Mesh(armGeo, topMat);
+      mesh.position.y = -armLen / 2;
+      pivot.add(mesh);
+      return { pivot, mesh };
+    }
+    const armL = makeArm(-0.26 * buildW);
+    const armR = makeArm(0.26 * buildW);
+    g.add(armL.pivot, armR.pivot);
+
+    if (look) {
+      const dark = new THREE.MeshStandardMaterial({ color: 0x171a2c, roughness: 0.5 });
+      const accent = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.accentHex ?? '#e0b13d'), roughness: 0.55 });
+      const hy = head.position.y;
+      const chestZ = 0.19 * (cfg.gender === 'feminine' ? 0.92 : 1) + 0.006;
+      // Brows + mouth: part of what makes each face read as a different person.
+      if (look.brows) {
+        const bh = look.brows === 'thick' ? 0.018 : 0.009;
+        for (const sx of [-1, 1]) { const brow = new THREE.Mesh(new THREE.BoxGeometry(0.05, bh, 0.01), hairMat); brow.position.set(sx * 0.05, hy + 0.05, 0.133); g.add(brow); }
+      }
+      if (look.mouth) {
+        let mouth: THREE.Mesh;
+        if (look.mouth === 'smile' || look.mouth === 'grin') {
+          mouth = new THREE.Mesh(new THREE.TorusGeometry(look.mouth === 'grin' ? 0.036 : 0.028, look.mouth === 'grin' ? 0.009 : 0.006, 5, 10, Math.PI), new THREE.MeshStandardMaterial({ color: look.mouth === 'grin' ? 0xf3ede0 : 0x4a2424, roughness: 0.5 }));
+          mouth.rotation.z = Math.PI; mouth.position.set(0, hy - 0.045, 0.128);
+        } else {
+          mouth = new THREE.Mesh(new THREE.BoxGeometry(look.mouth === 'stern' ? 0.06 : 0.04, look.mouth === 'stern' ? 0.011 : 0.008, 0.008), new THREE.MeshStandardMaterial({ color: 0x4a2424, roughness: 0.5 }));
+          mouth.position.set(0, hy - 0.06, 0.13);
+        }
+        g.add(mouth);
+      }
+      if (look.facial === 'beard') {
+        const beard = new THREE.Mesh(new THREE.SphereGeometry(0.146, 14, 10, 0, Math.PI * 2, 2.05, 0.85), hairMat);
+        beard.position.y = hy; g.add(beard);
+      } else if (look.facial === 'mustache') {
+        const stache = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.018, 0.02), hairMat);
+        stache.position.set(0, hy - 0.033, 0.131); g.add(stache);
+      } else if (look.facial === 'goatee') {
+        const goat = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), hairMat);
+        goat.scale.set(1, 1.3, 0.8); goat.position.set(0, hy - 0.115, 0.1); g.add(goat);
+      }
+      if (look.glasses) {
+        if (look.glasses === 'goggles') {
+          const band = new THREE.Mesh(new THREE.TorusGeometry(0.143, 0.009, 6, 24), accent);
+          band.rotation.x = Math.PI / 2; band.position.y = hy + 0.012; g.add(band);
+        }
+        for (const sx of [-1, 1]) {
+          const rim = look.glasses === 'square'
+            ? new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 4, 4), dark)
+            : new THREE.Mesh(new THREE.TorusGeometry(0.033, look.glasses === 'goggles' ? 0.011 : 0.006, 6, 16), look.glasses === 'goggles' ? accent : dark);
+          if (look.glasses === 'square') rim.rotation.z = Math.PI / 4;
+          rim.position.set(sx * 0.052, hy + 0.012, 0.134); g.add(rim);
+        }
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.006), dark);
+        bridge.position.set(0, hy + 0.018, 0.138); g.add(bridge);
+      }
+      if (look.headwear === 'cap') {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.153, 14, 10, 0, Math.PI * 2, 0, 1.5), accent);
+        dome.position.y = hy + 0.03; g.add(dome);
+        const brim = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.09), accent);
+        brim.position.set(0, hy + 0.045, 0.185); g.add(brim);
+      } else if (look.headwear === 'beanie') {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.157, 14, 10, 0, Math.PI * 2, 0, 1.75), accent);
+        dome.position.y = hy + 0.03; g.add(dome);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.153, 0.02, 6, 20), new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.8 }));
+        cuff.rotation.x = Math.PI / 2; cuff.position.y = hy + 0.005; g.add(cuff);
+      } else if (look.headwear === 'headband') {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.126, 0.013, 6, 24), accent);
+        band.rotation.x = Math.PI / 2; band.position.y = hy + 0.075; g.add(band);
+      } else if (look.headwear === 'mortarboard') {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.05, 10), dark);
+        base.position.y = hy + 0.14; g.add(base);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.016, 0.34), dark);
+        board.position.y = hy + 0.17; board.rotation.y = Math.PI / 4; g.add(board);
+        const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.11, 5), accent);
+        tassel.position.set(0.15, hy + 0.115, 0.15); g.add(tassel);
+      } else if (look.headwear === 'peakedcap') {
+        const navy = new THREE.MeshStandardMaterial({ color: 0x1f2a44, roughness: 0.6 });
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.158, 0.085, 16), navy);
+        crown.position.y = hy + 0.075; g.add(crown);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.159, 0.159, 0.026, 16), accent);
+        band.position.y = hy + 0.04; g.add(band);
+        const brim = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.012, 0.1), dark);
+        brim.position.set(0, hy + 0.04, 0.19); g.add(brim);
+        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.034, 0.01), accent);
+        crest.position.set(0, hy + 0.078, 0.16); g.add(crest);
+      } else if (look.headwear === 'sunhat') {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.012, 22), accent);
+        brim.position.y = hy + 0.07; g.add(brim);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, 1.45), accent);
+        dome.position.y = hy + 0.07; g.add(dome);
+        const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.03, 16), dark);
+        ribbon.position.y = hy + 0.09; g.add(ribbon);
+      } else if (look.headwear === 'headphones') {
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.012, 6, 20, Math.PI), accent);
+        arc.position.y = hy + 0.005; g.add(arc);
+        for (const sx of [-1, 1]) { const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.034, 12), accent); cup.rotation.z = Math.PI / 2; cup.position.set(sx * 0.152, hy + 0.005, 0); g.add(cup); }
+      } else if (look.headwear === 'laurel') {
+        const ringM = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.011, 6, 24), accent);
+        ringM.rotation.x = Math.PI / 2; ringM.position.y = hy + 0.075; g.add(ringM);
+        for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 5), accent); leaf.scale.set(1, 0.5, 1.6); leaf.position.set(Math.sin(a) * 0.145, hy + 0.085, Math.cos(a) * 0.145); leaf.rotation.y = a; g.add(leaf); }
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), new THREE.MeshStandardMaterial({ color: 0xc03070, emissive: new THREE.Color(0xc03070), emissiveIntensity: 0.6 }));
+        gem.position.set(0, hy + 0.1, 0.15); g.add(gem);
+      } else if (look.headwear === 'skullcap') {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 8, 0, Math.PI * 2, 0, 1.15), accent);
+        dome.position.y = hy + 0.095; g.add(dome);
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), dark);
+        knob.position.y = hy + 0.205; g.add(knob);
+      }
+      if (look.neckwear === 'tie') {
+        const tie = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.012), accent);
+        tie.position.set(0, 1.03, chestZ + 0.004); g.add(tie);
+        const knot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.02), accent);
+        knot.position.set(0, 1.19, chestZ); g.add(knot);
+      } else if (look.neckwear === 'bowtie') {
+        for (const sx of [-1, 1]) { const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.02), accent); wing.position.set(sx * 0.038, 1.255, 0.18); wing.rotation.z = sx * 0.4; g.add(wing); }
+        const knot = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.035, 0.024), accent);
+        knot.position.set(0, 1.255, 0.182); g.add(knot);
+      } else if (look.neckwear === 'scarf') {
+        const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.034, 6, 18), accent);
+        scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.1 * buildW, 0.95, 1); scarf.position.y = 1.3; g.add(scarf);
+      } else if (look.neckwear === 'lanyard') {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.3, 0.008), accent);
+        strap.position.set(0, 1.04, chestZ); g.add(strap);
+        const card = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.07, 0.01), new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6 }));
+        card.position.set(0, 0.86, chestZ); g.add(card);
+      } else if (look.neckwear === 'whistle') {
+        const cord = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.24, 0.006), dark);
+        cord.position.set(0.03, 1.13, chestZ - 0.002); cord.rotation.z = 0.3; g.add(cord);
+        const whistle = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), accent);
+        whistle.position.set(0.07, 1.02, chestZ + 0.006); g.add(whistle);
+      }
+      if (look.badge) {
+        const badge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.034, 0.008), new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6 }));
+        badge.position.set(-0.1 * buildW, 1.1, chestZ + 0.002); g.add(badge);
+      }
+      // ---- Face mark -----------------------------------------------------------------------------
+      if (look.faceMark === 'freckles') {
+        const fm = new THREE.MeshStandardMaterial({ color: 0x8a5a3c, roughness: 0.9 });
+        for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) { const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 5, 5), fm); dot.position.set(sx * (0.058 + (k % 2) * 0.016), hy - 0.012 - (k >> 1) * 0.014, 0.126); g.add(dot); }
+      } else if (look.faceMark === 'scar') {
+        const scar = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.008, 0.006), new THREE.MeshStandardMaterial({ color: 0xb5654f, roughness: 0.8 }));
+        scar.position.set(-0.05, hy + 0.045, 0.134); scar.rotation.z = 0.65; g.add(scar);
+      } else if (look.faceMark === 'mole') {
+        const mole = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 6), new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.8 }));
+        mole.position.set(0.05, hy - 0.03, 0.13); g.add(mole);
+      }
+
+      // ---- Role gear: outfit silhouette, backpack and hand-held prop ----------------------------
+      const lmat = (hex: string | undefined, fallback: string, rough = 0.7) => new THREE.MeshStandardMaterial({ color: new THREE.Color(hex ?? fallback), roughness: rough });
+      const coatMat = lmat(look.topHex, '#4b4fbb', 0.75);
+      const trimMat = lmat(look.trimHex, '#e0b13d');
+      const whiteMat = lmat('#f4f4ee', '#f4f4ee', 0.6);
+      const torsoSx = (cfg.gender === 'feminine' ? 1.02 : 1.1) * buildW;
+      const torsoSz = (cfg.gender === 'feminine' ? 0.92 : 1) * (look.build === 'stocky' ? 1.12 : 1);
+      const frontZ = 0.205 * torsoSz;
+      const shell = (r: number, len: number, y: number, mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 12), mat); m.position.y = y; m.scale.set(torsoSx, 1, torsoSz); g.add(m); return m; };
+      const hemOf = (rTop: number, rBot: number, h: number, topY: number, mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop * buildW, rBot * buildW, h, 18), mat); m.position.y = topY - h / 2; g.add(m); return m; };
+      const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, parent: THREE.Object3D = g) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; };
+      const band = (r: number, tube: number, y: number, mat: THREE.Material, sx = torsoSx, sz = torsoSz, parent: THREE.Object3D = g) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 6, 24), mat); m.rotation.x = Math.PI / 2; m.scale.set(sx, sz, 1); m.position.y = y; parent.add(m); return m; };
+      const dot = (r: number, x: number, y: number, z: number, mat: THREE.Material, parent: THREE.Object3D = g) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 6), mat); m.position.set(x, y, z); parent.add(m); return m; };
+      const sleeve = (mat: THREE.Material, scale = 1) => { for (const a of [armL.mesh, armR.mesh]) { a.material = mat; if (scale !== 1) a.scale.set(scale, 1, scale); } };
+      const silver = lmat('#d9dde2', '#d9dde2', 0.35);
+      const sx2 = [-1, 1] as const;
+      switch (look.outfit) {
+        case 'blazer': {
+          shell(0.206, 0.46, 0.97, coatMat); sleeve(coatMat); hemOf(0.215, 0.24, 0.13, 0.74, coatMat);
+          for (const sx of sx2) { const lap = box(0.05, 0.26, 0.012, sx * 0.06 * buildW, 1.13, frontZ + 0.004, trimMat); lap.rotation.z = sx * 0.28; }
+          for (const arm of [armL.mesh, armR.mesh]) box(0.118, 0.07, 0.118, 0, 0.02, 0, trimMat, arm);
+          dot(0.012, 0, 1.0, frontZ + 0.006, trimMat); dot(0.012, 0, 0.9, frontZ + 0.006, trimMat);
+          break;
+        }
+        case 'pinafore': {
+          sleeve(trimMat); shell(0.2, 0.34, 0.93, coatMat); hemOf(0.2, 0.3, 0.26, 0.78, coatMat);
+          band(0.15, 0.03, 1.3, trimMat, 1.05 * buildW, 1);
+          box(0.05, 0.03, 0.02, -0.03, 1.27, 0.19, lmat('#e76f51', '#e76f51')); box(0.05, 0.03, 0.02, 0.03, 1.27, 0.19, lmat('#e76f51', '#e76f51'));
+          break;
+        }
+        case 'sweater': {
+          shell(0.205, 0.4, 0.95, trimMat);
+          for (const sx of sx2) { const v = box(0.045, 0.1, 0.012, sx * 0.032, 1.25, frontZ + 0.004, coatMat); v.rotation.z = -sx * 0.55; }
+          band(0.2, 0.016, 0.64, accent);
+          break;
+        }
+        case 'gown': {
+          shell(0.215, 0.5, 0.95, coatMat); hemOf(0.22, 0.4, 0.76, 0.8, coatMat); sleeve(coatMat, 1.5);
+          const sash = box(0.06, 0.6, 0.014, 0, 1.0, frontZ + 0.006, trimMat); sash.rotation.z = -0.5;
+          band(0.17, 0.028, 1.3, trimMat, 1.1 * buildW, 1);
+          break;
+        }
+        case 'hivis': {
+          shell(0.208, 0.46, 0.97, trimMat);
+          band(0.209, 0.012, 0.88, silver); band(0.209, 0.012, 1.1, silver);
+          for (const sx of sx2) box(0.04, 0.2, 0.012, sx * 0.1 * buildW, 1.22, frontZ + 0.004, silver);
+          band(0.064, 0.02, -0.14, lmat('#c0392b', '#c0392b'), 1, 1, armL.pivot);
+          break;
+        }
+        case 'labcoat': {
+          shell(0.215, 0.48, 0.96, coatMat); hemOf(0.22, 0.31, 0.5, 0.76, coatMat); sleeve(coatMat);
+          box(0.1, 0.56, 0.01, 0, 0.92, frontZ + 0.016, trimMat);
+          box(0.075, 0.07, 0.012, -0.11 * buildW, 0.78, frontZ + 0.016, lmat('#d9dee1', '#d9dee1'));
+          for (const sx of sx2) { const c = box(0.06, 0.09, 0.012, sx * 0.05, 1.3, frontZ - 0.01, coatMat); c.rotation.z = sx * 0.5; }
+          break;
+        }
+        case 'waistcoat': {
+          shell(0.206, 0.4, 0.96, trimMat);
+          for (const y of [0.88, 0.98, 1.08]) dot(0.011, 0, y, frontZ + 0.006, accent);
+          const chain = box(0.1, 0.008, 0.008, 0.07, 0.93, frontZ + 0.008, accent); chain.rotation.z = 0.25;
+          dot(0.018, 0.115, 0.9, frontZ + 0.01, accent);
+          for (const arm of [armL.pivot, armR.pivot]) band(0.06, 0.012, -0.3, whiteMat, 1, 1, arm);
+          break;
+        }
+        case 'trench': {
+          shell(0.215, 0.5, 0.95, coatMat); hemOf(0.225, 0.34, 0.62, 0.78, coatMat); sleeve(coatMat);
+          band(0.218, 0.015, 0.86, trimMat); box(0.04, 0.035, 0.014, 0, 0.86, frontZ + 0.014, accent);
+          for (const sx of sx2) { const flap = box(0.07, 0.13, 0.012, sx * 0.09 * buildW, 1.3, frontZ - 0.005, coatMat); flap.rotation.z = sx * 0.5; box(0.085, 0.014, 0.07, sx * 0.2 * buildW, 1.37, 0, trimMat); }
+          break;
+        }
+        case 'utility': {
+          shell(0.207, 0.42, 0.96, trimMat);
+          const pocket = lmat('#8f7b47', '#8f7b47');
+          for (const sx of sx2) { box(0.08, 0.07, 0.03, sx * 0.085 * buildW, 1.12, frontZ + 0.012, pocket); box(0.09, 0.08, 0.03, sx * 0.095 * buildW, 0.86, frontZ + 0.012, pocket); box(0.04, 0.2, 0.012, sx * 0.1 * buildW, 1.24, frontZ + 0.004, pocket); }
+          break;
+        }
+        case 'tracksuit': {
+          box(0.012, 0.5, 0.01, 0, 0.98, 0.19 * torsoSz + 0.006, trimMat);
+          band(0.196, 0.022, 1.15, trimMat);
+          for (const sx of sx2) {
+            box(0.014, 0.38, 0.06, sx * 0.056, 0, 0, trimMat, sx < 0 ? armL.mesh : armR.mesh);
+            box(0.014, 0.55, 0.06, sx * 0.086, -0.3, 0, trimMat, sx < 0 ? legPivotL : legPivotR);
+          }
+          break;
+        }
+        case 'cardigan': {
+          shell(0.215, 0.5, 0.95, coatMat); hemOf(0.22, 0.31, 0.52, 0.76, coatMat); sleeve(coatMat);
+          box(0.12, 0.5, 0.01, 0, 0.98, frontZ + 0.016, trimMat);
+          band(0.16, 0.045, 1.31, coatMat, 1.15 * buildW, 1.05);
+          for (const y of [0.9, 1.05]) dot(0.012, 0.075, y, frontZ + 0.02, accent);
+          break;
+        }
+        case 'suit': {
+          shell(0.207, 0.48, 0.97, coatMat); hemOf(0.213, 0.225, 0.12, 0.75, coatMat); sleeve(coatMat);
+          box(0.075, 0.24, 0.01, 0, 1.17, frontZ + 0.01, trimMat);
+          for (const sx of sx2) { const lap = box(0.04, 0.22, 0.012, sx * 0.07 * buildW, 1.14, frontZ + 0.014, coatMat); lap.rotation.z = sx * 0.3; }
+          band(0.064, 0.02, -0.14, lmat('#b02a37', '#b02a37'), 1, 1, armR.pivot);
+          break;
+        }
+        case 'cape': {
+          shell(0.205, 0.44, 0.97, coatMat);
+          const capeG = new THREE.Group(); capeG.position.set(0, 1.34, 0);
+          const capeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.trimHex ?? '#8c1d40'), roughness: 0.7, side: THREE.DoubleSide });
+          const capeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * buildW, 0.36 * buildW, 0.95, 20, 1, true, Math.PI - 1.25, 2.5), capeMat);
+          capeMesh.position.y = -0.475; capeG.add(capeMesh); g.add(capeG);
+          g.userData.cape = capeG;
+          band(0.17, 0.04, 1.31, trimMat, 1.1 * buildW, 1.05); dot(0.024, 0, 1.27, 0.18, accent);
+          break;
+        }
+        case 'varsity': {
+          shell(0.206, 0.44, 0.97, coatMat); sleeve(trimMat);
+          band(0.14, 0.03, 1.32, trimMat, 1.1 * buildW, 1.05); band(0.2, 0.03, 0.72, trimMat);
+          box(0.07, 0.09, 0.012, -0.08 * buildW, 1.1, frontZ + 0.01, whiteMat);
+          for (const arm of [armL.pivot, armR.pivot]) band(0.062, 0.014, -0.4, whiteMat, 1, 1, arm);
+          break;
+        }
+        case 'jersey': {
+          sleeve(skinMat); shell(0.205, 0.44, 0.97, trimMat);
+          box(0.085, 0.11, 0.012, 0, 1.08, frontZ + 0.006, whiteMat); box(0.085, 0.11, 0.012, 0, 1.08, -frontZ - 0.006, whiteMat);
+          for (const sx of sx2) { box(0.04, 0.03, 0.12, sx * 0.19 * buildW, 1.35, 0, whiteMat); band(0.058, 0.014, -0.4, whiteMat, 1, 1, sx < 0 ? armL.pivot : armR.pivot); }
+          break;
+        }
+        case 'robe': {
+          shell(0.22, 0.5, 0.95, coatMat); hemOf(0.23, 0.42, 0.8, 0.8, coatMat); sleeve(coatMat, 1.4);
+          for (const sx of sx2) { box(0.075, 0.62, 0.014, sx * 0.09 * buildW, 1.0, frontZ + 0.012, trimMat); box(0.075, 0.025, 0.016, sx * 0.09 * buildW, 0.68, frontZ + 0.014, accent); }
+          band(0.222, 0.014, 0.86, accent);
+          break;
+        }
+        default: break;
+      }
+
+      if (look.backpack) {
+        const packMat = lmat(look.packHex, '#3a5a8a', 0.8);
+        const strapMat = lmat('#1b1d29', '#1b1d29', 0.8);
+        const packFront = 0.215 * torsoSz + 0.004;
+        if (look.backpack === 'school') {
+          box(0.3 * buildW, 0.4, 0.14, 0, 1.02, -0.23, packMat);
+          box(0.2 * buildW, 0.15, 0.04, 0, 0.9, -0.32, accent);
+          for (const sx of sx2) box(0.04, 0.34, 0.02, sx * 0.1 * buildW, 1.1, packFront, strapMat);
+        } else if (look.backpack === 'field') {
+          box(0.36 * buildW, 0.5, 0.2, 0, 1.0, -0.25, packMat);
+          const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.4 * buildW, 10), accent); roll.rotation.z = Math.PI / 2; roll.position.set(0, 1.31, -0.27); g.add(roll);
+          for (const sx of sx2) { box(0.08, 0.16, 0.1, sx * 0.2 * buildW, 0.82, -0.27, accent); box(0.04, 0.36, 0.02, sx * 0.1 * buildW, 1.1, packFront, strapMat); }
+        } else {
+          box(0.22, 0.17, 0.08, -0.2 * buildW, 0.74, -0.17, packMat); box(0.22, 0.05, 0.085, -0.2 * buildW, 0.8, -0.17, accent);
+          const strap = box(0.03, 0.66, 0.012, 0, 1.0, packFront, strapMat); strap.rotation.z = 0.7;
+        }
+      }
+
+      if (look.prop) {
+        const pm = (hex: string, rough = 0.6, emissive?: string) => new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: rough, ...(emissive ? { emissive: new THREE.Color(emissive), emissiveIntensity: 0.7 } : {}) });
+        const restX: Record<string, number> = { clipboard: -0.8, tablet: -0.8, book: -0.85, folder: -0.8, scroll: -0.7, flask: -0.95, baton: -0.25, compass: -0.8, megaphone: -1.05, pointer: -0.7, stopwatch: -1.15, staff: 0, trophy: -1.0, orb: -0.85 };
+        const rx = restX[look.prop] ?? 0;
+        const hand = new THREE.Group();
+        hand.position.set(0, -armLen + 0.03, 0);
+        hand.rotation.x = -rx; // keeps the object level while the arm holds it forward
+        armR.pivot.rotation.x = rx; armR.pivot.add(hand);
+        g.userData.restArmR = rx;
+        const cyl = (rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, rotX = 0, rotZ = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 12), mat); m.position.set(x, y, z); m.rotation.set(rotX, 0, rotZ); hand.add(m); return m; };
+        switch (look.prop) {
+          case 'clipboard': box(0.17, 0.012, 0.23, 0, 0, 0.1, pm('#7a5230'), hand); box(0.15, 0.004, 0.2, 0, 0.009, 0.1, whiteMat, hand); box(0.05, 0.018, 0.02, 0, 0.01, 0.205, silver, hand); break;
+          case 'tablet': box(0.14, 0.01, 0.2, 0, 0, 0.1, pm('#1a1d2b'), hand); box(0.125, 0.004, 0.18, 0, 0.007, 0.1, pm('#3fb6c4', 0.3, '#3fb6c4'), hand); break;
+          case 'book': box(0.15, 0.035, 0.2, 0, 0, 0.1, accent, hand); box(0.14, 0.028, 0.19, 0.006, 0, 0.1, whiteMat, hand); break;
+          case 'folder': box(0.16, 0.012, 0.22, 0, 0, 0.1, pm('#7a1f2e'), hand); box(0.14, 0.006, 0.02, 0, 0.008, 0.02, whiteMat, hand); break;
+          case 'scroll': cyl(0.028, 0.028, 0.28, pm('#e8d9ae'), 0, 0, 0.06, 0, Math.PI / 2); dot(0.034, 0.14, 0, 0.06, accent, hand); dot(0.034, -0.14, 0, 0.06, accent, hand); break;
+          case 'flask': cyl(0.014, 0.014, 0.07, pm('#cfe8ee', 0.2), 0, 0.07, 0.04); cyl(0.014, 0.05, 0.07, pm('#cfe8ee', 0.2), 0, 0.0, 0.04); dot(0.042, 0, -0.012, 0.04, pm('#58d68d', 0.3, '#58d68d'), hand); g.userData.flask = hand; break;
+          case 'baton': cyl(0.013, 0.015, 0.38, pm('#15161c'), 0, -0.02, 0.12, Math.PI / 2); cyl(0.0165, 0.0165, 0.03, whiteMat, 0, -0.02, 0.04, Math.PI / 2); break;
+          case 'compass': cyl(0.055, 0.055, 0.016, pm('#b8892b', 0.4), 0, 0, 0.04); cyl(0.045, 0.045, 0.006, pm('#9fe3ea', 0.2, '#3fb6c4'), 0, 0.01, 0.04); box(0.008, 0.004, 0.06, 0, 0.015, 0.04, pm('#c0392b'), hand); break;
+          case 'megaphone': { const cone = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 14, 1, true), new THREE.MeshStandardMaterial({ color: new THREE.Color(look.accentHex ?? '#e0b13d'), roughness: 0.5, side: THREE.DoubleSide })); cone.rotation.x = Math.PI / 2; cone.position.set(0, 0, 0.15); hand.add(cone); box(0.025, 0.07, 0.025, 0, -0.05, 0.05, pm('#15161c'), hand); break; }
+          case 'pointer': cyl(0.006, 0.006, 0.55, silver, 0, 0.03, 0.2, Math.PI / 2); break;
+          case 'stopwatch': cyl(0.042, 0.042, 0.018, silver, 0, 0, 0.03); cyl(0.034, 0.034, 0.006, whiteMat, 0, 0.011, 0.03); box(0.012, 0.012, 0.012, 0, 0.0, -0.03, silver, hand); break;
+          case 'staff': cyl(0.02, 0.022, 1.55, pm('#4a3220', 0.8), 0, 0.07, 0); dot(0.04, 0, 0.86, 0, accent, hand); break;
+          case 'trophy': cyl(0.065, 0.03, 0.1, pm('#e0b13d', 0.3), 0, 0.09, 0.05); cyl(0.012, 0.012, 0.06, pm('#e0b13d', 0.3), 0, 0.02, 0.05); box(0.07, 0.02, 0.07, 0, -0.01, 0.05, pm('#7a5230'), hand); break;
+          case 'orb': { const orb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 12), new THREE.MeshStandardMaterial({ color: new THREE.Color(look.accentHex ?? '#f6d365'), emissive: new THREE.Color(look.accentHex ?? '#f6d365'), emissiveIntensity: 0.8, roughness: 0.2, transparent: true, opacity: 0.92 })); orb.position.set(0, 0.06, 0.07); hand.add(orb); g.userData.orb = orb; break; }
+          default: break;
+        }
+      }
+      g.userData.idle = look.idle;
+
+      // Whole-figure height: scaling about the feet keeps them planted on the floor.
+      if (look.height && look.height !== 1) g.scale.setScalar(look.height);
+    }
+
+    g.userData.legL = legPivotL; g.userData.legR = legPivotR;
+    g.userData.armL = armL.mesh; g.userData.armR = armR.mesh;
+    g.userData.armPivotL = armL.pivot; g.userData.armPivotR = armR.pivot;
+    g.userData.torso = torso;
+    return g;
+  }
+
+  // Role-specific idle animation for quest givers (each role has its own, see CHARACTER identities):
+  // arms/yaw/hop are driven from the figure's real shoulder pivots, so props move with the hand.
+  // Returns a vertical lift so the floating marker can follow a hopping / hovering NPC.
+  // Shared by the campus and the battle arena; `yawScale` lets the arena damp the big body turns
+  // (e.g. the guard's 'scan') so a fighter never turns its back on the opponent. Default 1 = campus.
+  const idleSeedCache = new Map<string, number>();
+  const idleSeedOf = (id: string) => { let v = idleSeedCache.get(id); if (v === undefined) { v = hashSeed(id); idleSeedCache.set(id, v); } return v; };
+  const applyQuestNpcIdle = (mesh: THREE.Group, baseYaw: number, id: string, now: number, yawScale = 1): number => {
+    const ud = mesh.userData;
+    const aL = ud.armPivotL as THREE.Object3D | undefined, aR = ud.armPivotR as THREE.Object3D | undefined;
+    if (!aL || !aR) return 0;
+    const restR = (ud.restArmR as number | undefined) ?? 0;
+    const t = now / 1000 + (idleSeedOf(id) % 97);
+    let yaw = 0, lift = 0, roll = 0, pitch = 0;
+    aL.rotation.set(0, 0, 0); aR.rotation.set(restR, 0, 0);
+    switch (ud.idle as CharacterLook['idle']) {
+      case 'wave': aR.rotation.set(0, 0, 2.45 + Math.sin(t * 6) * 0.28); yaw = Math.sin(t * 0.8) * 0.1; break;
+      case 'read': aL.rotation.set(-1.0 + Math.max(0, Math.sin(t * 0.9)) * 0.22, 0, -0.12); pitch = 0.04; break;
+      case 'tap': aL.rotation.set(-1.15 + Math.sin(t * 5) * 0.07, 0, 0.12); yaw = Math.sin(t * 0.5) * 0.08; break;
+      case 'cross': aL.rotation.set(-1.15, 0, 0.7); aR.rotation.set(-1.15, 0, -0.7); pitch = Math.sin(t * 1.4) * 0.015; break;
+      case 'scan': yaw = Math.sin(t * 0.7) * 0.9; aL.rotation.set(0.1, 0, -0.05); break;
+      case 'swirl': aR.rotation.set(restR + Math.sin(t * 4) * 0.08, Math.sin(t * 4 + 1.2) * 0.14, 0); yaw = Math.sin(t * 0.6) * 0.1; break;
+      case 'pace': yaw = Math.sin(t * 0.6) * 0.55; roll = Math.sin(t * 2.2) * 0.025; aL.rotation.x = Math.sin(t * 2.2) * 0.2; break;
+      case 'nod': pitch = 0.03 + Math.sin(t * 1.9) * 0.03; aL.rotation.set(-0.9, 0, 0.15); break;
+      case 'lookout': aR.rotation.set(-1.9, 0, -0.25); yaw = Math.sin(t * 0.6) * 0.7; break;
+      case 'stretch': { const ph = Math.sin(t * 0.8); aL.rotation.z = -Math.max(0, ph) * 2.8; aR.rotation.set(0, 0, Math.max(0, -ph) * 2.8); lift = -Math.abs(Math.sin(t * 1.6)) * 0.03; break; }
+      case 'sway': yaw = Math.sin(t * 0.5) * 0.14; roll = Math.sin(t * 0.9) * 0.03; break;
+      case 'check': aR.rotation.set(-1.35 + Math.sin(t * 0.5) * 0.1, 0, 0); pitch = 0.03; yaw = Math.sin(t * 0.4) * 0.15; break;
+      case 'float': lift = 0.07 + Math.sin(t * 1.8) * 0.06; aL.rotation.set(0, 0, -0.35); break;
+      case 'hop': { const h = Math.abs(Math.sin(t * 3.2)); lift = h * 0.08; aL.rotation.x = Math.sin(t * 3.2) * 0.45; aR.rotation.x = -Math.sin(t * 3.2) * 0.45; break; }
+      case 'cheer': aR.rotation.set(restR - 1.5 + Math.sin(t * 4) * 0.25, 0, 0); aL.rotation.set(0, 0, -0.2); lift = Math.max(0, Math.sin(t * 4)) * 0.025; break;
+      case 'lean': yaw = Math.sin(t * 0.4) * 0.2; pitch = 0.035; break;
+      default: break;
+    }
+    mesh.rotation.set(pitch, baseYaw + yaw * yawScale, roll);
+    const cape = ud.cape as THREE.Object3D | undefined;
+    if (cape) cape.rotation.x = 0.1 + Math.sin(t * 1.6) * 0.06;
+    const orb = ud.orb as THREE.Mesh | undefined;
+    if (orb) (orb.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.7 + Math.sin(t * 3) * 0.3;
+    return lift;
+  };
+
+  // --- Offscreen-free stage helpers shared by the live battle fighters and the briefing portrait ---
+  // Same three-light rig as the campus (hemisphere + warm sun + ambient fill) so colours read the same
+  // way the player saw them while exploring, plus a faint cool rim light to separate the figure from
+  // the dark arena backdrop.
+  type CharacterShot = 'full' | 'bust';
+  const CHARACTER_SHOTS: Record<CharacterShot, { lookY: number; height: number; width: number }> = {
+    full: { lookY: 1.0, height: 2.3, width: 1.5 },   // feet to above a raised arm / tall headwear
+    bust: { lookY: 1.12, height: 1.4, width: 1.4 },  // head, torso, hands and the carried prop
+  };
+  const disposeObject3D = (root: THREE.Object3D) => {
+    root.traverse((o: THREE.Object3D) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      const free = (m: THREE.Material) => { const map = (m as THREE.MeshBasicMaterial).map; if (map) map.dispose(); m.dispose(); };
+      if (Array.isArray(mat)) mat.forEach(free); else if (mat) free(mat);
+    });
+  };
+  function createCharacterStage(shot: CharacterShot) {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 40);
+    scene.add(new THREE.HemisphereLight(0xf4f8ff, 0xb9b5aa, 0.95));
+    const key = new THREE.DirectionalLight(0xfff3dc, 1.3);
+    key.position.set(1.8, 3.6, 4.6);
+    const rim = new THREE.DirectionalLight(0x9fd0ff, 0.55);
+    rim.position.set(-3, 2.2, -3.5);
+    scene.add(key, key.target, rim, rim.target, new THREE.AmbientLight(0xffffff, 0.42));
+    // Fits the requested world-height vertically and never lets the figure clip horizontally on a narrow canvas.
+    const frame = (aspect: number) => {
+      const cfg = CHARACTER_SHOTS[shot];
+      const vHalf = THREE.MathUtils.degToRad(camera.fov) / 2;
+      const hHalf = Math.atan(Math.tan(vHalf) * aspect);
+      const dist = Math.max(cfg.height / 2 / Math.tan(vHalf), cfg.width / 2 / Math.tan(hHalf));
+      camera.aspect = aspect;
+      camera.position.set(0, cfg.lookY + 0.14, dist);
+      camera.lookAt(0, cfg.lookY, 0);
+      camera.updateProjectionMatrix();
+    };
+    return { scene, camera, frame };
+  }
+  // Soft contact shadow so a 3D fighter is grounded on the arena floor like the old sprite was.
+  function makeGroundShadow(): THREE.Mesh {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const cx = c.getContext('2d');
+    if (cx) {
+      const grad = cx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0, 'rgba(0,0,0,.55)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = grad; cx.fillRect(0, 0, 64, 64);
+    }
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.95),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.004;
+    return shadow;
+  }
+
+  // --- Combat poses -----------------------------------------------------------------------
+  // The fighter keeps its own role idle (Owens taps his clipboard, the Dean crosses his arms…) and the
+  // attack / hit-reaction / victory / defeat poses are layered on top of the real shoulder, hip and torso
+  // pivots, so the carried prop, backpack and outfit all move with the body instead of being swapped out.
+  // Timings mirror the CSS lunge (.72s) and hit-react (.26s delay, .5s) keyframes on the wrapper, which
+  // still handles the travel/shake/flash; the rig supplies the body motion inside it.
+  type FighterPhase = 'idle' | 'attack' | 'hit';
+  type FighterMood = 'ready' | 'victory' | 'defeated';
+  const FIGHTER_ATTACK_MS = 720;
+  const FIGHTER_HIT_DELAY_MS = 260;
+  const FIGHTER_HIT_MS = 500;
+  const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+  const smooth01 = (x: number) => { const v = clamp01(x); return v * v * (3 - 2 * v); };
+  const lerpNum = (a: number, b: number, t: number) => a + (b - a) * t;
+  function poseBattleFighter(model: THREE.Group, o: { id: string; now: number; baseYaw: number; turn: 1 | -1; phase: FighterPhase; elapsed: number; mood: FighterMood }) {
+    const ud = model.userData;
+    const aL = ud.armPivotL as THREE.Object3D | undefined, aR = ud.armPivotR as THREE.Object3D | undefined;
+    const legL = ud.legL as THREE.Object3D | undefined, legR = ud.legR as THREE.Object3D | undefined;
+    if (!aL || !aR || !legL || !legR) return;
+    const restR = (ud.restArmR as number | undefined) ?? 0;
+    const t = o.now / 1000;
+    legL.rotation.x = 0; legR.rotation.x = 0;
+    // Base: the character's own idle, with body turns damped so they keep facing their opponent.
+    let lift = applyQuestNpcIdle(model, o.baseYaw, o.id, o.now, 0.3);
+    let pitch = model.rotation.x, yaw = model.rotation.y, roll = model.rotation.z;
+    lift += Math.abs(Math.sin(t * 2.4 + (idleSeedOf(o.id) % 7))) * 0.012; // light ready-stance bounce
+
+    if (o.mood === 'victory') {
+      aL.rotation.set(-2.7 + Math.sin(t * 7) * 0.18, 0, -0.25);
+      aR.rotation.set(-2.7 - Math.sin(t * 7) * 0.18, 0, 0.25);
+      lift += Math.abs(Math.sin(t * 4.5)) * 0.07;
+    } else if (o.mood === 'defeated') {
+      pitch += 0.4;
+      aL.rotation.set(0.25, 0, 0.08); aR.rotation.set(0.25, 0, -0.08);
+      legL.rotation.x = -0.12; legR.rotation.x = -0.12;
+      lift = 0;
+    } else if (o.phase === 'attack') {
+      const p = clamp01(o.elapsed / FIGHTER_ATTACK_MS);
+      let armX: number;
+      if (p < 0.34) armX = lerpNum(restR, -2.75, smooth01(p / 0.34));              // wind-up: arm (and prop) raised overhead
+      else if (p < 0.52) armX = lerpNum(-2.75, -0.45, smooth01((p - 0.34) / 0.18)); // strike: snap down toward the opponent
+      else if (p < 0.7) armX = -0.45;                                              // follow-through
+      else armX = lerpNum(-0.45, restR, smooth01((p - 0.7) / 0.3));                // recover to the idle grip
+      const wind = smooth01(p / 0.34) * (1 - smooth01((p - 0.34) / 0.18));
+      const strike = smooth01((p - 0.34) / 0.18) * (1 - smooth01((p - 0.7) / 0.3));
+      aR.rotation.set(armX, 0, -0.12 * strike);
+      aL.rotation.set(0.5 * wind - 0.9 * strike, 0, 0.15 * strike);
+      pitch += -0.14 * wind + 0.34 * strike;
+      yaw += o.turn * (-0.25 * wind + 0.35 * strike);
+      legR.rotation.x = 0.2 * wind - 0.55 * strike;
+      legL.rotation.x = 0.35 * strike;
+      lift += Math.sin(p * Math.PI) * 0.05;
+    } else if (o.phase === 'hit' && o.elapsed >= FIGHTER_HIT_DELAY_MS) {
+      const q = clamp01((o.elapsed - FIGHTER_HIT_DELAY_MS) / FIGHTER_HIT_MS);
+      const k = Math.sin(q * Math.PI) * (1 - q * 0.3);
+      pitch -= 0.38 * k;
+      roll -= o.turn * 0.1 * k;
+      yaw -= o.turn * 0.25 * k;
+      aL.rotation.set(-0.9 * k, 0, 0.55 * k);
+      aR.rotation.set(lerpNum(restR, -0.7, k), 0, -0.55 * k);
+      legL.rotation.x = 0.25 * k; legR.rotation.x = -0.15 * k;
+    }
+    model.rotation.set(pitch, yaw, roll);
+    model.position.y = lift;
+  }
+
+  // Live 3D fighter used by the battle arena. Builds the exact same model the campus shows (same
+  // AvatarConfig, same makeHumanoid) and faces it toward the opponent in a 3/4 view. If WebGL is
+  // unavailable (or the context is lost) it falls back to the 2D sprite so the arena never goes blank.
+  function BattleFighter3D({ avatar, id, side, phase, mood, initials }: { avatar: AvatarConfig; id: string; side: 'hero' | 'enemy'; phase: FighterPhase; mood: FighterMood; initials: string }) {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const [failed, setFailed] = useState(false);
+    const avatarRef = useRef(avatar);
+    avatarRef.current = avatar;
+    // The parent re-renders every second (countdown); key the rebuild on content, not object identity.
+    const avatarKey = useMemo(() => JSON.stringify(avatar), [avatar]);
+    const live = useRef({ phase, mood, start: 0 });
+    useEffect(() => { live.current.phase = phase; live.current.start = performance.now(); }, [phase]);
+    useEffect(() => { live.current.mood = mood; }, [mood]);
+    useEffect(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+      } catch (err) {
+        console.error('[battle] WebGL unavailable, using 2D fighter fallback', err);
+        setFailed(true);
+        return;
+      }
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.setClearColor(0x000000, 0);
+      const stage = createCharacterStage('full');
+      const model = makeHumanoid(avatarRef.current);
+      stage.scene.add(model, makeGroundShadow());
+      const turn: 1 | -1 = side === 'hero' ? 1 : -1;   // hero faces right, enemy faces left (toward each other)
+      const baseYaw = turn * 0.55;
+      let raf = 0, stopped = false;
+      const resize = () => {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h, false);
+        stage.frame(w / h);
+      };
+      resize();
+      const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+      resizeObserver?.observe(canvas);
+      const onContextLost = (e: Event) => { e.preventDefault(); setFailed(true); };
+      canvas.addEventListener('webglcontextlost', onContextLost);
+      const tick = (now: number) => {
+        if (stopped) return;
+        raf = requestAnimationFrame(tick);
+        if (document.hidden) return;
+        const state = live.current;
+        poseBattleFighter(model, { id, now, baseYaw, turn, phase: state.phase, elapsed: now - state.start, mood: state.mood });
+        renderer.render(stage.scene, stage.camera);
+      };
+      raf = requestAnimationFrame(tick);
+      return () => {
+        stopped = true;
+        cancelAnimationFrame(raf);
+        resizeObserver?.disconnect();
+        canvas.removeEventListener('webglcontextlost', onContextLost);
+        disposeObject3D(stage.scene);
+        renderer.dispose();
+        renderer.forceContextLoss();
+      };
+    }, [avatarKey, id, side]);
+    if (failed) {
+      const sprite = <AvatarFigure avatar={avatar} initials={initials} size="large" />;
+      return side === 'enemy' ? <div className="enemy-fighter-flip">{sprite}</div> : sprite;
+    }
+    return <canvas ref={canvasRef} className={`battle-fighter-3d ${side}`} role="img" aria-label={`${initials} battle model`} />;
+  }
+
+  // Static 3D portrait (PNG data URL) of the same model, rendered once per character through a single
+  // shared WebGL context and cached — used by the quest briefing / conversation header so that screen
+  // shows the real Owens too, without paying for a live WebGL canvas per NPC card.
+  const PORTRAIT_PX = 192;
+  const portraitCache = new Map<string, string>();
+  let portraitRenderer: THREE.WebGLRenderer | null = null;
+  let portraitStage: ReturnType<typeof createCharacterStage> | null = null;
+  let portraitUnavailable = false;
+  function renderCharacterPortrait(avatar: AvatarConfig, id: string): string | null {
+    if (portraitUnavailable || typeof document === 'undefined') return null;
+    const cacheKey = `${id}|${JSON.stringify(avatar)}`;
+    const cached = portraitCache.get(cacheKey);
+    if (cached) return cached;
+    try {
+      if (!portraitRenderer || !portraitStage) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = PORTRAIT_PX;
+        portraitRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+        portraitRenderer.outputColorSpace = THREE.SRGBColorSpace;
+        portraitRenderer.setClearColor(0x000000, 0);
+        portraitRenderer.setPixelRatio(1);
+        portraitRenderer.setSize(PORTRAIT_PX, PORTRAIT_PX, false);
+        portraitStage = createCharacterStage('bust');
+        portraitStage.frame(1);
+      }
+      const model = makeHumanoid(avatar);
+      applyQuestNpcIdle(model, 0.32, id, 1500, 0); // role idle at a fixed instant, turned slightly toward the viewer's right
+      portraitStage.scene.add(model);
+      portraitRenderer.render(portraitStage.scene, portraitStage.camera);
+      const url = portraitRenderer.domElement.toDataURL('image/png');
+      portraitStage.scene.remove(model);
+      disposeObject3D(model);
+      portraitCache.set(cacheKey, url);
+      return url;
+    } catch (err) {
+      console.error('[characters] 3D portrait unavailable, using 2D sprite', err);
+      portraitUnavailable = true;
+      return null;
+    }
+  }
+
+
   function AvatarFigure({
     avatar,
     initials,
@@ -5643,8 +6766,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     const look = avatar.look;
     const hairStyle = look?.hairStyle ?? avatar.hair;
     const topBg = look?.topHex ?? `var(--outfit-${avatar.topColor})`;
-    const rootStyle = look ? ({ '--look-accent': look.accentHex ?? '#e0b13d', '--look-hair': avatar.hairColor } as CSSProperties) : undefined;
-    const buildClass = look?.build === 'slim' ? 'build-slim' : look?.build === 'broad' ? 'build-broad' : '';
+    const rootStyle = look ? ({ '--look-accent': look.accentHex ?? '#e0b13d', '--look-hair': avatar.hairColor, '--look-trim': look.trimHex ?? look.accentHex ?? '#e0b13d', '--look-pack': look.packHex ?? '#3a5a8a' } as CSSProperties) : undefined;
+    const buildClass = look?.build === 'slim' || look?.build === 'lanky' ? 'build-slim' : look?.build === 'broad' || look?.build === 'stocky' ? 'build-broad' : '';
     return (
       <div className={`pixel-avatar ${size} ${isEnemy ? `${variant}-avatar` : ''}`} style={rootStyle} aria-label={`${initials} pixel avatar`}>
         <div className="pixel-shadow" />
@@ -5663,6 +6786,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           <span className="pixel-arm left" style={{ background: avatar.skin }} /><span className="pixel-arm right" style={{ background: avatar.skin }} />
           {look?.neckwear && <span className={`look-neck ${look.neckwear}`} aria-hidden="true" />}
           {look?.badge && <span className="look-badge" aria-hidden="true" />}
+          {look?.outfit && <span className={`look-outfit ${look.outfit}`} aria-hidden="true" />}
+          {look?.backpack && <span className={`look-pack ${look.backpack}`} aria-hidden="true" />}
           {isTeacherEnemy && <span className="teacher-tie" aria-hidden="true" />}
           {isResearcherEnemy && <span className="researcher-badge" aria-hidden="true">+</span>}
           {isCoachEnemy && <span className="coach-whistle" aria-hidden="true" />}
@@ -5681,6 +6806,37 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   // instead of stacking — the next item in `items` simply becomes the new "front" once
   // the current one is dismissed (by its own timer or by the user). "Clear All" empties
   // the whole queue at once via onClearAll, regardless of how many are still waiting.
+  /**
+   * The one NPC profile block (sprite + name + role) used by every NPC surface: quest briefing,
+   * campus conversation, and anything added later. Layout, wrapping, sprite sizing and responsive
+   * behaviour all live in the `.npc-profile*` CSS, so a new NPC (or a new screen) gets the
+   * corrected layout just by rendering <NpcProfile/>.
+   *  - layout "inline":  sprite on the left, name + role to its right (conversation header)
+   *  - layout "stacked": sprite above a centred name (beside-the-quote briefing column)
+   */
+  function NpcProfile({ avatar, initials, name, role, layout = 'inline', as: Heading = 'div', className = '' }: {
+    avatar: AvatarConfig; initials: string; name: string; role?: string;
+    layout?: 'inline' | 'stacked'; as?: 'div' | 'h1' | 'h2'; className?: string;
+  }) {
+    // Same rig as the campus and the battle (see renderCharacterPortrait); the 2D sprite is only the
+    // fallback when WebGL isn't available.
+    const avatarKey = JSON.stringify(avatar);
+    const portrait = useMemo(() => renderCharacterPortrait(avatar, name), [avatarKey, name]);
+    return (
+      <div className={`npc-profile npc-profile--${layout}${className ? ` ${className}` : ''}`}>
+        <div className={`npc-profile-sprite${portrait ? ' has-portrait' : ''}`}>
+          {portrait
+            ? <img className="character-portrait" src={portrait} alt={`${name} portrait`} draggable={false} />
+            : <AvatarFigure avatar={avatar} initials={initials} size="small" />}
+        </div>
+        <div className="npc-profile-text">
+          <Heading className={`npc-profile-name npc-name-text${Heading === 'div' ? '' : ' page-title'}`}>{name}</Heading>
+          {role && <div className="npc-profile-role muted text-sm npc-name-text">{role}</div>}
+        </div>
+      </div>
+    );
+  }
+
   function Toasts({ items, onDismiss, onClearAll }: { items: ToastItem[]; onDismiss: (id: number) => void; onClearAll: () => void }) {
     if (items.length === 0) return null;
     const current = items[0];
@@ -6770,7 +7926,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     look: CharacterLook,
   ): AvatarConfig => ({ gender, skin, hair, hairColor, topType, topColor, bottomType, shoes, look });
 
-  const CHALLENGER_LOOKS: Record<string, AvatarConfig> = {
+  const CHALLENGER_BASE_LOOKS: Record<string, AvatarConfig> = {
     // Foundation
     npc_1: av('neutral', '#c08460', 'short', '#d9d4cc', 'jacket', 'cyan', 'pants', 'dark', { hairStyle: 'sidepart', glasses: 'round', neckwear: 'tie', brows: 'thick', mouth: 'stern', eyeColor: '#5a3a24', topHex: '#e6ebee', bottomHex: '#23304a', accentHex: '#8a1f2e', build: 'average', height: 1.02 }),
     npc_2: av('feminine', '#a56b49', 'long', '#16121a', 'hoodie', 'coral', 'pants', 'dark', { hairStyle: 'ponytail', glasses: 'square', neckwear: 'lanyard', badge: true, brows: 'thin', mouth: 'neutral', eyeColor: '#3b2a1f', topHex: '#d9684f', bottomHex: '#394867', accentHex: '#f2b84b', build: 'slim', height: 0.96 }),
@@ -6792,6 +7948,44 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     npc_15: av('neutral', '#f1c6a8', 'curly', '#c9a24a', 'hoodie', 'coral', 'shorts', 'amber', { hairStyle: 'curly', facial: 'goatee', headwear: 'headband', neckwear: 'whistle', brows: 'thick', mouth: 'grin', eyeColor: '#3a6b9a', topHex: '#9b2c2c', bottomHex: '#1f2937', accentHex: '#f1f1ea', build: 'broad', height: 1.03 }),
     npc_16: av('neutral', '#d59a78', 'bald', '#d9d4cc', 'jacket', 'cyan', 'pants', 'dark', { hairStyle: 'bald', facial: 'beard', glasses: 'round', headwear: 'mortarboard', neckwear: 'bowtie', brows: 'thick', mouth: 'stern', eyeColor: '#4a4a4a', topHex: '#14323a', bottomHex: '#1c1c1c', accentHex: '#b02a37', build: 'average', height: 0.98 }),
   };
+
+  // ---------------------------------------------------------------------------------
+  // QUEST-GIVER IDENTITIES. Each of the 16 quest givers is a *role*, not a recolour: a distinct
+  // garment silhouette (outfit), a carried prop, an idle animation and — for several — a
+  // backpack/satchel, a signature headpiece, a face mark and a different body build. These are
+  // layered over the base looks above, so one character keeps ONE look in the campus, the quest
+  // briefing and the battle. Ordinary NPCs (CAMPUS_NPCS) deliberately carry none of this gear and
+  // the player never has a `look`, so a quest giver cannot be mistaken for either.
+  // `auditQuestGiverIdentities` (below) fails loudly if two roles share a silhouette.
+  // ---------------------------------------------------------------------------------
+  type CharacterIdentity = { avatar?: Partial<Pick<AvatarConfig, 'gender' | 'skin' | 'hair' | 'hairColor' | 'topType' | 'topColor' | 'bottomType' | 'shoes'>>; look: Partial<CharacterLook> };
+  const CHALLENGER_IDENTITIES: Record<string, CharacterIdentity> = {
+    // Foundation
+    npc_1: { look: { archetype: 'Senior Faculty', outfit: 'blazer', topHex: '#6a5b4c', trimHex: '#a38b6a', prop: 'book', idle: 'read', hairStyle: 'sidepart' } },
+    npc_2: { avatar: { bottomType: 'skirt' }, look: { archetype: 'Senior Student · TA', outfit: 'pinafore', topHex: '#2b3a6b', trimHex: '#f4f1ea', bottomHex: '#2b3a6b', hairStyle: 'braid', backpack: 'school', packHex: '#2a9d8f', prop: 'tablet', idle: 'wave', faceMark: 'freckles', neckwear: undefined, badge: false } },
+    npc_3: { look: { archetype: 'Teaching Fellow', outfit: 'sweater', topHex: '#e9dfc9', trimHex: '#2f9e6b', backpack: 'satchel', packHex: '#7a4e2d', prop: 'clipboard', idle: 'tap', headwear: undefined, neckwear: undefined, hairStyle: 'short' } },
+    npc_4: { look: { archetype: 'Dean of Studies', outfit: 'gown', topHex: '#1c1f2e', trimHex: '#c9a227', accentHex: '#c9a227', idle: 'cross', neckwear: undefined, build: 'stocky', height: 0.99 } },
+    // Advanced
+    npc_5: { look: { archetype: 'Campus Guard', outfit: 'hivis', topHex: '#1f2a44', trimHex: '#c8e32b', bottomHex: '#161b2b', accentHex: '#c9a227', headwear: 'peakedcap', prop: 'baton', idle: 'scan', faceMark: 'scar', build: 'broad', height: 1.06 } },
+    npc_6: { look: { archetype: 'Lab Researcher', outfit: 'labcoat', topHex: '#f1f4f5', trimHex: '#2a8f86', prop: 'flask', idle: 'swirl' } },
+    npc_7: { look: { archetype: 'Visiting Professor', outfit: 'waistcoat', topHex: '#e8dfcf', trimHex: '#5a2a35', neckwear: 'bowtie', hairStyle: 'slicked', prop: 'scroll', idle: 'pace', build: 'lanky', height: 1.08 } },
+    npc_8: { look: { archetype: 'Assistant Dean', outfit: 'trench', topHex: '#5b2a86', trimHex: '#d8b4fe', prop: 'folder', idle: 'nod', build: 'slim' } },
+    // Expert
+    npc_9: { look: { archetype: 'Field Researcher', outfit: 'utility', topHex: '#4f7a3a', trimHex: '#b9a36b', headwear: 'sunhat', accentHex: '#d9a441', backpack: 'field', packHex: '#6b5a3a', prop: 'compass', idle: 'lookout', faceMark: 'mole' } },
+    npc_10: { look: { archetype: 'Elite Coach', outfit: 'tracksuit', topHex: '#e8590c', trimHex: '#ffffff', bottomHex: '#161a24', prop: 'megaphone', idle: 'stretch', build: 'broad' } },
+    npc_11: { look: { archetype: 'Lecture Professor', outfit: 'cardigan', topHex: '#8a3b52', trimHex: '#f1efe8', prop: 'pointer', idle: 'sway', hairStyle: 'long' } },
+    npc_12: { look: { archetype: 'Chief Examiner', outfit: 'suit', topHex: '#17171d', trimHex: '#f1f1ea', prop: 'stopwatch', idle: 'check', height: 1.03 } },
+    // Mastery
+    npc_13: { look: { archetype: 'Grandmaster', outfit: 'cape', topHex: '#f3ead2', trimHex: '#8c1d40', accentHex: '#f6d365', headwear: 'laurel', prop: 'orb', idle: 'float', faceMark: 'mole' } },
+    npc_14: { look: { archetype: 'Rival Prodigy', outfit: 'varsity', topHex: '#3b2f63', trimHex: '#f6c445', headwear: 'headphones', accentHex: '#111111', backpack: 'school', packHex: '#e0453a', idle: 'hop', faceMark: 'freckles' } },
+    npc_15: { look: { archetype: 'Grandmaster Coach', outfit: 'jersey', topHex: '#f1f1ea', trimHex: '#9b2c2c', prop: 'trophy', idle: 'cheer', faceMark: 'scar' } },
+    npc_16: { look: { archetype: 'Dean Emeritus', outfit: 'robe', topHex: '#4a1d2e', trimHex: '#c9a227', headwear: 'skullcap', neckwear: undefined, prop: 'staff', idle: 'lean', height: 0.95 } },
+  };
+  const applyIdentity = (base: AvatarConfig, identity?: CharacterIdentity): AvatarConfig =>
+    identity ? { ...base, ...(identity.avatar ?? {}), look: { ...(base.look ?? {}), ...identity.look } } : base;
+  const CHALLENGER_LOOKS: Record<string, AvatarConfig> = Object.fromEntries(
+    Object.entries(CHALLENGER_BASE_LOOKS).map(([id, base]) => [id, applyIdentity(base, CHALLENGER_IDENTITIES[id])]),
+  );
 
   // Deterministic last resort for an id with no authored look (e.g. a Challenger added later
   // and not yet given one). Seeded purely from the id, so it is still stable across renders.
@@ -7010,7 +8204,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         'The Mastery Citadel gate stays sealed until you have cleared Dr. Reyes, TA Priya Santos and Teaching Fellow Owens.',
         'Past the Citadel, the Advanced Wing, Expert Enclave and Mastery Vault each open once you have cleared the hall before them.',
         'The glowing purple shards on the floor are lost notes — each one holds a quick review tip. I still find them tucked under the benches.',
-        'The figures marked with a crossed-swords badge are Challengers. They run quests. Folks like me just talk!',
+        'Look for the floating gold ! above someone’s head — that is a quest giver, and they dress for the part. Folks like me just talk!',
       ],
       tutorSlots: [] },
     { id: 'guide_2', x: 22.5, y: 19.5, dir: FACE_S, name: 'Peer Tutor Mira Santos', role: 'Peer Tutor',
@@ -7041,7 +8235,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       greeting: 'Administration Hall, records desk. Nobody gets a gold star from me for showing up, but I do keep the campus running. How can I help?',
       campusInfo: [
         'Each tier boundary has a sealed gate. It opens once every quest in the tier before it is cleared.',
-        'Challengers wear a crossed-swords badge and run quests. Everyone else here is happy to just talk.',
+        'Quest givers have a floating ! or ? above their heads and wear role gear — lab coats, gowns, guard vests. Everyone else here is happy to just talk.',
         'The Laboratory is just south-west of the main entrance, and the Classroom and Library sit side by side further south.',
       ],
       tutorSlots: [] },
@@ -7055,7 +8249,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       tutorSlots: [4, 5] },
     // Laboratory
     { id: 'guide_6', x: 8.5, y: 11.5, dir: FACE_S, name: 'Lab Technician Joaquin Lim', role: 'Lab Technician',
-      avatar: av('neutral', '#f6d5bd', 'short', '#16121a', 'jacket', 'cyan', 'pants', 'white', { hairStyle: 'spiky', glasses: 'goggles', badge: true, brows: 'thin', mouth: 'grin', eyeColor: '#2b6cb0', topHex: '#eef2f4', bottomHex: '#2c3b4d', accentHex: '#3fb6c4', build: 'slim', height: 1.0 }),
+      avatar: av('neutral', '#f6d5bd', 'short', '#16121a', 'jacket', 'cyan', 'pants', 'white', { hairStyle: 'spiky', glasses: 'goggles', badge: true, brows: 'thin', mouth: 'grin', eyeColor: '#2b6cb0', topHex: '#9db4c6', bottomHex: '#2c3b4d', accentHex: '#3fb6c4', build: 'slim', height: 1.0 }),
       greeting: 'Goggles on! I keep the equipment running in here. Happy to talk through a lesson if you are curious.',
       campusInfo: [
         'The Foundation District Challenger is in the Laboratory, a good place to start if you are new.',
@@ -7146,7 +8340,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     }
     const traits = (a: AvatarConfig): (string | number | boolean | undefined)[] => {
       const l = a.look ?? {};
-      return [a.gender, a.skin, l.hairStyle ?? a.hair, a.hairColor, l.topHex ?? a.topColor, l.bottomHex ?? a.bottomType, l.shoeHex ?? a.shoes, l.glasses, l.facial, l.headwear, l.neckwear, l.badge, l.eyeColor, l.build, l.brows, l.mouth];
+      return [a.gender, a.skin, l.hairStyle ?? a.hair, a.hairColor, l.topHex ?? a.topColor, l.bottomHex ?? a.bottomType, l.shoeHex ?? a.shoes, l.glasses, l.facial, l.headwear, l.neckwear, l.badge, l.eyeColor, l.build, l.brows, l.mouth, l.outfit, l.prop, l.backpack, l.faceMark];
     };
     for (let i = 0; i < everyone.length; i++) {
       for (let j = i + 1; j < everyone.length; j++) {
@@ -7157,6 +8351,39 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     }
   };
   auditCharacterAppearances();
+
+  // Quest givers must read as *roles* and stay apart from the player and from ordinary NPCs:
+  //  - every quest giver has an archetype, a silhouette-changing outfit and an idle animation;
+  //  - no two quest givers share an outfit, a prop or an idle animation;
+  //  - no quest-giver garment colour sits close to any colour the player can wear;
+  //  - ordinary NPCs never carry quest-giver gear (outfit / prop / backpack / idle).
+  const PLAYER_TOP_PALETTE = ['#4b4fbb', '#c6565d', '#267b8d', '#af752e'] as const;
+  const hexDistance = (a: string, b: string) => {
+    const n = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const [ar, ag, ab] = n(a), [br, bg, bb] = n(b);
+    return Math.hypot(ar - br, ag - bg, ab - bb);
+  };
+  const auditQuestGiverIdentities = () => {
+    const seen: Record<'outfit' | 'prop' | 'idle', Map<string, string>> = { outfit: new Map(), prop: new Map(), idle: new Map() };
+    for (const c of CAMPUS_CHALLENGERS) {
+      const look = getChallengerAvatar(c).look;
+      if (!look?.archetype || !look.outfit || !look.idle) console.error(`[characters] quest giver ${c.id} is missing an archetype, outfit or idle animation`);
+      for (const key of ['outfit', 'prop', 'idle'] as const) {
+        const v = look?.[key];
+        if (!v) continue;
+        const other = seen[key].get(v);
+        if (other) console.error(`[characters] quest givers ${other} and ${c.id} share the same ${key} (${v})`);
+        else seen[key].set(v, c.id);
+      }
+      const garment = look?.topHex;
+      if (garment) for (const pc of PLAYER_TOP_PALETTE) if (hexDistance(garment, pc) < 55) console.error(`[characters] quest giver ${c.id} garment ${garment} is too close to the player's ${pc}`);
+    }
+    for (const n of CAMPUS_NPCS) {
+      const l = n.avatar.look;
+      if (l?.outfit || l?.prop || l?.backpack || l?.idle || l?.archetype) console.error(`[characters] ordinary NPC ${n.id} must not carry quest-giver gear`);
+    }
+  };
+  auditQuestGiverIdentities();
 
   // Locked gate: a wall tile (5) that only opens once every id in requiredIds has been defeated.
   // It's the sole passage into the Mastery Citadel, so it gates real progress behind mastery
@@ -7286,7 +8513,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   // foreshorten it by viewing angle. See the `signs.forEach` render pass below.
   const SIGN_NORMALS: Record<CampusSign['side'], [number, number]> = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 
-  function CampusExplorer({ level, strand, avatar, defeatedIds, discoveredChallengerIds, discoveredNoteIds, discoveredGuideIds, initialPosition, savedPosition, onSavePosition, onChallengerFound, onNpcTalk, onExit, notify, soundEnabled, onReward, onDiscover, onReplayTutorial }: { level: number; strand: string; avatar: AvatarConfig; defeatedIds: string[]; discoveredChallengerIds: string[]; discoveredNoteIds: string[]; discoveredGuideIds: string[]; initialPosition?: CampusReturnPosition | null; savedPosition?: SavedCampusPosition | null; onSavePosition?: (pos: SavedCampusPosition) => void; onChallengerFound: (challenger: CampusChallenger, position: CampusReturnPosition) => void; onNpcTalk: (npc: CampusNpc, position: CampusReturnPosition) => void; onExit: () => void; notify: (title: string, copy: string, tone?: ToastItem['tone']) => void; soundEnabled: boolean; onReward: (coins: number, xp: number) => void; onDiscover: (kind: 'challenger' | 'note' | 'guide', id: string) => void; onReplayTutorial: () => void }) {
+  function CampusExplorer({ level, strand, avatar, defeatedIds, acceptedIds, discoveredChallengerIds, discoveredNoteIds, discoveredGuideIds, initialPosition, savedPosition, sessionScope, onSavePosition, onChallengerFound, onNpcTalk, onExit, notify, soundEnabled, onReward, onDiscover, onReplayTutorial }: { level: number; strand: string; avatar: AvatarConfig; defeatedIds: string[]; acceptedIds: string[]; discoveredChallengerIds: string[]; discoveredNoteIds: string[]; discoveredGuideIds: string[]; initialPosition?: CampusReturnPosition | null; savedPosition?: SavedCampusPosition | null; sessionScope?: string; onSavePosition?: (pos: SavedCampusPosition) => void; onChallengerFound: (challenger: CampusChallenger, position: CampusReturnPosition) => void; onNpcTalk: (npc: CampusNpc, position: CampusReturnPosition) => void; onExit: () => void; notify: (title: string, copy: string, tone?: ToastItem['tone']) => void; soundEnabled: boolean; onReward: (coins: number, xp: number) => void; onDiscover: (kind: 'challenger' | 'note' | 'guide', id: string) => void; onReplayTutorial: () => void }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const worldRef = useRef<HTMLDivElement | null>(null);
     const promptRef = useRef<HTMLDivElement | null>(null);
@@ -7304,6 +8531,12 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     const discoveryBtnRef = useRef<HTMLButtonElement | null>(null);
     const defeatedIdsRef = useRef(defeatedIds);
     defeatedIdsRef.current = defeatedIds;
+    const acceptedIdsRef = useRef(acceptedIds);
+    acceptedIdsRef.current = acceptedIds;
+    const promptNameRef = useRef<HTMLDivElement | null>(null);
+    const promptQuestRef = useRef<HTMLDivElement | null>(null);
+    const promptStatusRef = useRef<HTMLSpanElement | null>(null);
+    const promptBtnRef = useRef<HTMLButtonElement | null>(null);
     const onFoundRef = useRef(onChallengerFound);
     onFoundRef.current = onChallengerFound;
     const onNpcTalkRef = useRef(onNpcTalk);
@@ -7787,8 +9020,14 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       // The saved point is only a *candidate* here — it's validated against walls, stair
       // flanks and NPCs (and snapped to the nearest free spot) further down, before the
       // first frame renders or any input is processed.
-      const restoredFromSave = !initialPosition && !!savedPosition;
-      const spawnSource: CampusReturnPosition | null = initialPosition ?? (savedPosition ? { x: savedPosition.x, y: savedPosition.y, angle: savedPosition.angle } : null);
+      // A same-tab live snapshot (sessionStorage, refreshed every second while roaming and on
+      // every pause/pagehide) can be newer than the last Firestore save — e.g. after an
+      // unexpected reload or the browser discarding the tab — so it wins when it is newer.
+      const liveSnapshot = !initialPosition ? readLivePosition(sessionScope) : null;
+      const effectiveSaved: SavedCampusPosition | null =
+        liveSnapshot && (!savedPosition || liveSnapshot.savedAt >= savedPosition.savedAt) ? liveSnapshot : (savedPosition ?? null);
+      const restoredFromSave = !initialPosition && !!effectiveSaved;
+      const spawnSource: CampusReturnPosition | null = initialPosition ?? (effectiveSaved ? { x: effectiveSaved.x, y: effectiveSaved.y, angle: effectiveSaved.angle } : null);
       let playerX = spawnSource?.x ?? 13.5;
       let playerY = spawnSource?.y ?? 9.5;
       let playerAngle = spawnSource?.angle ?? 0;
@@ -7863,6 +9102,9 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       // enter the stair from. Checked with the same circle-vs-box test canMove already
       // uses for ordinary walls, never raycasting.
       const stairSideBoxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+      // Footprints of the timber veranda posts (stone plinths). They hug the building walls, so a wide
+      // lane always stays open beside them; the player collides with them like the stair flanks.
+      const postBoxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
       function getElevation(x: number, y: number): number {
         for (let i = 0; i < elevationZones.length; i++) {
           const z = elevationZones[i];
@@ -8047,7 +9289,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       }
 
       // Restored zoom level (only when resuming from a save); otherwise the usual default.
-      const initialCameraDistance = restoredFromSave && savedPosition ? clampCameraDistance(savedPosition.cameraDistance) : CAMERA_DEFAULT_DISTANCE;
+      const initialCameraDistance = restoredFromSave && effectiveSaved ? clampCameraDistance(effectiveSaved.cameraDistance) : CAMERA_DEFAULT_DISTANCE;
       let targetCameraDistance = initialCameraDistance;
       let smoothCameraDistance = initialCameraDistance;
       let currentCameraDistance = initialCameraDistance;
@@ -8090,7 +9332,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       let userPitchOffset = 0;
       const PITCH_OFFSET_MIN = -1.0;
       const PITCH_OFFSET_MAX = 0.7;
-      if (restoredFromSave && savedPosition) userPitchOffset = Math.max(PITCH_OFFSET_MIN, Math.min(PITCH_OFFSET_MAX, savedPosition.pitch));
+      if (restoredFromSave && effectiveSaved) userPitchOffset = Math.max(PITCH_OFFSET_MIN, Math.min(PITCH_OFFSET_MAX, effectiveSaved.pitch));
       let touchLookDX = 0;
       let touchLookDY = 0;
       const TOUCH_PITCH_RATIO = 0.55;
@@ -8832,25 +10074,198 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         const stairMat = new THREE.MeshStandardMaterial({ color: SCHOOL_CONCRETE.clone().lerp(new THREE.Color(0x000000), 0.1), roughness: 0.85 });
         const foundationMat = new THREE.MeshStandardMaterial({ color: SCHOOL_CONCRETE.clone().lerp(new THREE.Color(0x000000), 0.22), roughness: 0.92 });
         const downspoutMat = new THREE.MeshStandardMaterial({ color: 0x5b6270, roughness: 0.45, metalness: 0.55 });
+        const POST_OUT = 0.28; // posts sit tucked close to the wall so the walkway stays open
         const VERANDA_OUT = 0.9; // wider covered canopy/veranda overhang for the grander, more spacious buildings
         const STORY_HEIGHT = 2.8; // taller upper-floor bands to match the raised WALL_HEIGHT below
         const WINDOW_BAND_H = 1.4; // taller glazed band — a real glass section rather than a thin strip, balancing out the reduced facade ornament elsewhere
 
-        const addColumnRun = (x0: number, z0: number, dx: number, dz: number, length: number) => {
+        // --- Rustic timber veranda posts ------------------------------------------------------------
+        // Replaces the old 0.3-wide straight cream "fins" with chunky hand-hewn timber posts in the
+        // style of a tavern / timber-frame hall: a stone plinth, a thick tapered octagonal shaft with
+        // iron bands, a flared capital, curved knee-braces up into a horizontal wall-plate beam along
+        // each veranda side, and a short tie-beam back to the building wall. Purely visual — the posts
+        // keep the exact same positions as before and have no collision, so nothing about movement,
+        // camera or gameplay changes. Everything is merged into 4 meshes (timber, beams, stone, iron).
+        const BEAM_H = 0.28;
+        const BEAM_Y = WALL_HEIGHT - 0.09; // beam top sits flush under the veranda roof slab
+        const timberTexture = makeCanvasTexture((cctx, size) => {
+          cctx.fillStyle = '#9b6b43';
+          cctx.fillRect(0, 0, size, size);
+          let seed = 7; // deterministic: the grain is identical on every load
+          const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+          for (let i = 0; i < 70; i++) {
+            const x = rnd() * size;
+            cctx.strokeStyle = rnd() < 0.7 ? `rgba(58,32,14,${0.1 + rnd() * 0.22})` : `rgba(214,160,104,${0.08 + rnd() * 0.14})`;
+            cctx.lineWidth = 0.6 + rnd() * 2.2;
+            cctx.beginPath();
+            cctx.moveTo(x, 0);
+            cctx.bezierCurveTo(x + (rnd() - 0.5) * 9, size * 0.33, x + (rnd() - 0.5) * 9, size * 0.66, x + (rnd() - 0.5) * 5, size);
+            cctx.stroke();
+          }
+          for (let k = 0; k < 3; k++) { // a few knots
+            cctx.fillStyle = 'rgba(50,26,10,.32)';
+            cctx.beginPath();
+            cctx.ellipse(rnd() * size, rnd() * size, 2 + rnd() * 2, 4 + rnd() * 4, 0, 0, Math.PI * 2);
+            cctx.fill();
+          }
+        }, 128);
+        timberTexture.anisotropy = 4;
+        const timberMat = new THREE.MeshStandardMaterial({ map: timberTexture, color: 0xffffff, roughness: 0.88 });
+        const timberBeamMat = new THREE.MeshStandardMaterial({ map: timberTexture, color: 0xb99a7e, roughness: 0.9 }); // darker, aged beams
+        const plinthMat = new THREE.MeshStandardMaterial({ color: 0xb4aa98, roughness: 0.96 });
+        const ironBandMat = new THREE.MeshStandardMaterial({ color: 0x2c2a2e, roughness: 0.5, metalness: 0.6 });
+        const timberParts: THREE.BufferGeometry[] = [], beamParts: THREE.BufferGeometry[] = [];
+        const plinthParts: THREE.BufferGeometry[] = [], ironParts: THREE.BufferGeometry[] = [];
+        const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
+        const qTmp = new THREE.Quaternion(), qId = new THREE.Quaternion(), vTmp = new THREE.Vector3();
+        const mTmp = new THREE.Matrix4(), pTmp = new THREE.Vector3(), sOne = new THREE.Vector3(1, 1, 1);
+        const placeGeo = (g: THREE.BufferGeometry, x: number, y: number, z: number, q: THREE.Quaternion = qId) => {
+          g.applyMatrix4(mTmp.compose(pTmp.set(x, y, z), q, sOne));
+          return g;
+        };
+        // Box whose wood grain runs along its long (z) axis, so beams and braces read as timber, not tiles.
+        const grainBox = (w: number, h: number, len: number) => {
+          const g = new THREE.BoxGeometry(w, h, len);
+          const pos = g.getAttribute('position'), uv = g.getAttribute('uv');
+          for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + pos.getY(i) * 0.7 + 0.5) * 2, pos.getZ(i) / 2.2);
+          return g;
+        };
+        const timberStick = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, into: THREE.BufferGeometry[]) => {
+          const dx = bx - ax, dy = by - ay, dz = bz - az;
+          const len = Math.hypot(dx, dy, dz);
+          if (len < 1e-4) return;
+          qTmp.setFromUnitVectors(AXIS_Z, vTmp.set(dx, dy, dz).normalize());
+          into.push(placeGeo(grainBox(thick, thick * 1.1, len + 0.04), (ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, qTmp));
+        };
+        // Curved knee-brace: leaves the post going up, bends over to run along the beam (quadratic Bezier, 4 sticks).
+        const curvedBrace = (a: number[], c: number[], b: number[], thick: number) => {
+          let prev = a;
+          for (let i = 1; i <= 4; i++) {
+            const t = i / 4, u = 1 - t;
+            const pt = [0, 1, 2].map((k) => u * u * a[k] + 2 * u * t * c[k] + t * t * b[k]);
+            timberStick(prev[0], prev[1], prev[2], pt[0], pt[1], pt[2], thick, timberParts);
+            prev = pt;
+          }
+        };
+        const mergeGeometryParts = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+          const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+          let base = 0;
+          for (const g of parts) {
+            const p = g.getAttribute('position'), n = g.getAttribute('normal'), u = g.getAttribute('uv'), idx = g.getIndex();
+            for (let i = 0; i < p.count; i++) {
+              positions.push(p.getX(i), p.getY(i), p.getZ(i));
+              normals.push(n.getX(i), n.getY(i), n.getZ(i));
+              uvs.push(u.getX(i), u.getY(i));
+            }
+            if (idx) for (let i = 0; i < idx.count; i++) indices.push(idx.getX(i) + base);
+            else for (let i = 0; i < p.count; i++) indices.push(base + i);
+            base += p.count;
+            g.dispose();
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+          geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+          geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+          geo.setIndex(indices);
+          return geo;
+        };
+        // (ax, az) = unit direction the run extends in; (inX, inZ) = unit direction toward the building wall.
+        const buildTimberPost = (px: number, pz: number, ax: number, az: number, inX: number, inZ: number, alongPos: number, runLen: number, scl = 1) => {
+          const hash = (n: number) => { const v = Math.sin(px * 127.1 + pz * 311.7 + n * 74.7) * 43758.5453; return v - Math.floor(v); };
+          const H = WALL_HEIGHT;
+          const yaw = Math.PI / 8 + hash(1) * 0.5;
+          const gx = 0.94 + hash(2) * 0.16, gz = 0.94 + hash(3) * 0.16; // each post is hewn slightly differently
+          { const hh = 0.3 * scl * Math.max(gx, gz); postBoxes.push({ x0: px - hh, x1: px + hh, y0: pz - hh, y1: pz + hh }); }
+          // Stone plinth: wide, uneven base course + a slightly rotated cap stone.
+          plinthParts.push(placeGeo(new THREE.BoxGeometry(0.6 * scl * gx, 0.26, 0.6 * scl * gz), px, 0.15, pz));
+          qTmp.setFromAxisAngle(AXIS_Y, (hash(4) - 0.5) * 0.5);
+          plinthParts.push(placeGeo(new THREE.BoxGeometry(0.46 * scl, 0.14, 0.46 * scl), px, 0.33, pz, qTmp));
+          // Fat, hand-hewn trunk: built from stacked octagonal segments whose radius swells at the foot,
+          // narrows to a waist and flares into the capital, with each segment nudged and twisted a little
+          // so the post is never perfectly straight.
+          const shaftBottom = 0.4, shaftTop = H - 0.12;
+          const shaftH = shaftTop - shaftBottom;
+          const profile = (t: number) => scl * (0.235 - 0.045 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.5) + 0.04 * Math.pow(Math.max(0, (t - 0.82) / 0.18), 2));
+          const SEGS = 7;
+          const wobX = (hash(5) - 0.5) * 0.05, wobZ = (hash(6) - 0.5) * 0.05;
+          const offAt = (t: number) => [Math.sin(t * 3.1 + hash(7) * 6) * 0.025 + wobX * t, Math.cos(t * 2.7 + hash(8) * 6) * 0.025 + wobZ * t];
+          for (let i = 0; i < SEGS; i++) {
+            const t0 = i / SEGS, t1 = (i + 1) / SEGS;
+            const seg = new THREE.CylinderGeometry(profile(t1) * 0.97, profile(t0), shaftH / SEGS + 0.02, 8, 1);
+            seg.rotateY(yaw + (hash(10 + i) - 0.5) * 0.18); seg.scale(gx, 1, gz);
+            const [ox, oz] = offAt((t0 + t1) / 2);
+            timberParts.push(placeGeo(seg, px + ox, shaftBottom + shaftH * (t0 + t1) / 2, pz + oz));
+          }
+          // Chunky iron straps.
+          for (const [by, bt] of [[1.1, (1.1 - shaftBottom) / shaftH], [2.3, (2.3 - shaftBottom) / shaftH]] as [number, number][]) {
+            const [ox, oz] = offAt(bt);
+            const band = new THREE.CylinderGeometry(profile(bt) + 0.02, profile(bt) + 0.02, 0.07, 8, 1);
+            band.rotateY(yaw); band.scale(gx, 1, gz);
+            ironParts.push(placeGeo(band, px + ox, by, pz + oz));
+          }
+          // Wide flared capital (two stepped blocks) under the beam.
+          qTmp.setFromAxisAngle(AXIS_Y, yaw);
+          beamParts.push(placeGeo(new THREE.BoxGeometry(0.56 * scl, 0.18, 0.56 * scl), px, H - 0.34, pz, qTmp));
+          beamParts.push(placeGeo(new THREE.BoxGeometry(0.46 * scl, 0.12, 0.46 * scl), px, H - 0.2, pz, qTmp));
+          // Big curved knee-braces sweeping up into the wall-plate beam, one each way along the run (where there is room)...
+          const braceStartY = H - 1.0, beamBottom = BEAM_Y - BEAM_H / 2 + 0.02;
+          for (const s of [-1, 1]) {
+            const reach = 0.95, target = alongPos + s * reach;
+            if (target < -0.1 || target > runLen + 0.1) continue;
+            curvedBrace([px, braceStartY, pz], [px + ax * s * 0.04, beamBottom - 0.05, pz + az * s * 0.04], [px + ax * s * reach, beamBottom, pz + az * s * reach], 0.12);
+          }
+
+          // ...and one back toward the building wall, carried on a short tie-beam.
+          const tieLen = 0.55;
+          qTmp.setFromAxisAngle(AXIS_Y, inX !== 0 ? Math.PI / 2 : 0);
+          beamParts.push(placeGeo(grainBox(0.2, 0.24, tieLen + 0.2), px + inX * tieLen / 2, BEAM_Y - 0.02, pz + inZ * tieLen / 2, qTmp));
+          curvedBrace([px, braceStartY + 0.1, pz], [px + inX * 0.04, beamBottom - 0.05, pz + inZ * 0.04], [px + inX * 0.5, beamBottom, pz + inZ * 0.5], 0.11);
+        };
+        // The horizontal wall-plate beam that ties a run of posts together and carries the roof edge.
+        const buildTimberBeam = (x0: number, z0: number, ax: number, az: number, length: number) => {
+          qTmp.setFromAxisAngle(AXIS_Y, ax !== 0 ? Math.PI / 2 : 0);
+          beamParts.push(placeGeo(grainBox(0.28, BEAM_H, length + 0.36), x0 + ax * length / 2, BEAM_Y, z0 + az * length / 2, qTmp));
+        };
+
+        // Posts stand against the building wall, never in the middle of the walkway. For each post we look
+        // along its inward direction for the wall face and tuck the post against it; where the strip beside
+        // the wall is only one tile wide the post becomes a slimmer engaged pilaster so the lane stays open.
+        const placeHuggingPost = (px: number, pz: number, dx: number, dz: number, inX: number, inZ: number, along: number, length: number) => {
+          let wx = px, wz = pz, scl = 1, found = false;
+          for (let k = 0; k <= 8 && !found; k++) {
+            const sx = px + inX * k * 0.25, sz = pz + inZ * k * 0.25;
+            if (getWalkableCell(Math.floor(sx), Math.floor(sz))) continue;
+            const face = inX !== 0 ? (inX > 0 ? Math.floor(sx) : Math.floor(sx) + 1) : (inZ > 0 ? Math.floor(sz) : Math.floor(sz) + 1);
+            // open depth outward from the wall face (tiles), measured at this post
+            let clear = 0;
+            for (let c = 1; c <= 4; c++) {
+              const ox = inX !== 0 ? face - inX * (c - 0.5) : px, oz = inZ !== 0 ? face - inZ * (c - 0.5) : pz;
+              if (!getWalkableCell(Math.floor(ox), Math.floor(oz))) break;
+              clear++;
+            }
+            scl = clear >= 2 ? 1 : 0.75;
+            const back = scl === 1 ? 0.28 : 0.1; // centre distance from the wall face
+            if (inX !== 0) wx = face - inX * back; else wz = face - inZ * back;
+            found = true;
+          }
+          if (!found) return false;
+          buildTimberPost(wx, wz, dx, dz, inX, inZ, along, length, scl);
+          return true;
+        };
+        const addColumnRun = (x0: number, z0: number, dx: number, dz: number, length: number, inX: number, inZ: number) => {
           if (length <= 0) return;
-          // Wider spacing and a sturdier post than before: a handful of real structural
-          // columns holding up the veranda roof, not a dense repeating run of thin
-          // vertical fins along every facade. Keeps most of each wall reading clean and
-          // uninterrupted, with columns as an occasional accent rather than wallpaper.
-          const steps = Math.max(1, Math.round(length / 6)); // structural bays only: corners + one post per ~6 tiles
+          // A handful of real structural posts: corners + one per ~6 tiles, so most of each facade stays clean.
+          const steps = Math.max(1, Math.round(length / 6));
+          let placed = 0;
           for (let i = 0; i <= steps; i++) {
             const t = i / steps;
             const px = x0 + dx * length * t, pz = z0 + dz * length * t;
             // Skip a post where it would land squarely inside a solid boundary wall —
             // keeps the veranda looking attached to the building, not embedded in walls.
             if (!getWalkableCell(Math.floor(px), Math.floor(pz)) && !getWalkableCell(Math.floor(px), Math.floor(pz) - 1)) continue;
-            columnEntries.push({ cx: px, cy: WALL_HEIGHT / 2, cz: pz, sx: 0.3, sy: WALL_HEIGHT, sz: 0.3 });
+            if (placeHuggingPost(px, pz, dx, dz, inX, inZ, length * t, length)) placed++;
           }
+          if (placed > 0) buildTimberBeam(x0, z0, dx, dz, length);
         };
 
         // --- REAL, PHYSICALLY WALKABLE STAIRS + UPPER-FLOOR CORRIDOR + ROOM DOOR --------
@@ -8955,10 +10370,10 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           const extraStories = w >= 10 || d >= 10 ? 2 : 1;
 
           // Covered ground-floor veranda around the building's open (non-map-edge) sides.
-          addColumnRun(b.x0, b.y0 - VERANDA_OUT, 1, 0, w);
-          addColumnRun(b.x0, b.y1 + VERANDA_OUT, 1, 0, w);
-          addColumnRun(b.x0 - VERANDA_OUT, b.y0, 0, 1, d);
-          addColumnRun(b.x1 + VERANDA_OUT, b.y0, 0, 1, d);
+          addColumnRun(b.x0, b.y0 - POST_OUT, 1, 0, w, 0, 1);
+          addColumnRun(b.x0, b.y1 + POST_OUT, 1, 0, w, 0, -1);
+          addColumnRun(b.x0 - POST_OUT, b.y0, 0, 1, d, 1, 0);
+          addColumnRun(b.x1 + POST_OUT, b.y0, 0, 1, d, -1, 0);
           const verandaRoofMat = new THREE.MeshStandardMaterial({ color: roofColor.clone().lerp(new THREE.Color(0x000000), 0.1), map: roofTexture, roughness: 0.6 });
           const verandaW = w + VERANDA_OUT * 2, verandaD = d + VERANDA_OUT * 2;
           const verandaRoof = new THREE.Mesh(new THREE.BoxGeometry(verandaW, 0.12, verandaD), verandaRoofMat);
@@ -9379,6 +10794,11 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         });
 
         if (columnEntries.length) worldGroup.add(new THREE.Mesh(mergeBoxes(columnEntries), columnMat));
+        // Timber veranda posts, braces and beams (see buildTimberPost): one merged mesh per material.
+        if (timberParts.length) worldGroup.add(new THREE.Mesh(mergeGeometryParts(timberParts), timberMat));
+        if (beamParts.length) worldGroup.add(new THREE.Mesh(mergeGeometryParts(beamParts), timberBeamMat));
+        if (plinthParts.length) worldGroup.add(new THREE.Mesh(mergeGeometryParts(plinthParts), plinthMat));
+        if (ironParts.length) worldGroup.add(new THREE.Mesh(mergeGeometryParts(ironParts), ironBandMat));
         if (railEntries.length) worldGroup.add(new THREE.Mesh(mergeBoxes(railEntries), railMat));
         if (stairEntries.length) worldGroup.add(new THREE.Mesh(mergeBoxes(stairEntries), stairMat));
         if (foundationEntries.length) worldGroup.add(new THREE.Mesh(mergeBoxes(foundationEntries), foundationMat));
@@ -9610,260 +11030,74 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         worldGroup.add(signGroup);
       }
 
-      // --- humanoid builder shared by every challenger, guide and the player's own body -
-      const TOP_COLOR_HEX: Record<AvatarConfig['topColor'], number> = { indigo: 0x4b4fbb, coral: 0xc6565d, cyan: 0x267b8d, gold: 0xaf752e };
-      const BOTTOM_COLOR_HEX: Record<AvatarConfig['bottomType'], number> = { pants: 0x2b2f3d, shorts: 0x3a3f52, skirt: 0x40303a };
-      const SHOE_COLOR_HEX: Record<AvatarConfig['shoes'], number> = { dark: 0x1c1c22, white: 0xe8e4d8, amber: 0xb9782f };
-      function makeHumanoid(cfg: AvatarConfig, accentEmissive?: number): THREE.Group {
-        const g = new THREE.Group();
-        const look = cfg.look; // authored Challenger / NPC details; undefined for the player
-        const skinMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.skin), roughness: 0.7 });
-        const topMat = new THREE.MeshStandardMaterial({ color: look?.topHex ? new THREE.Color(look.topHex) : TOP_COLOR_HEX[cfg.topColor], roughness: 0.65, emissive: accentEmissive ?? 0x000000, emissiveIntensity: accentEmissive ? 0.25 : 0 });
-        const bottomMat = new THREE.MeshStandardMaterial({ color: look?.bottomHex ? new THREE.Color(look.bottomHex) : BOTTOM_COLOR_HEX[cfg.bottomType], roughness: 0.75 });
-        const shoeMat = new THREE.MeshStandardMaterial({ color: look?.shoeHex ? new THREE.Color(look.shoeHex) : SHOE_COLOR_HEX[cfg.shoes], roughness: 0.6 });
-        const hairMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.hairColor), roughness: 0.55 });
+      // makeHumanoid / TOP_COLOR_HEX / BOTTOM_COLOR_HEX / SHOE_COLOR_HEX now live at module scope (see
+      // "SHARED 3D CHARACTER RIG" above AvatarFigure) so the battle arena can build the identical model.
 
-        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 4, 8), topMat);
-        torso.position.y = 0.98;
-        // Slightly broadens the shoulder/chest line and narrows the waist without moving
-        // the torso mesh itself (so the arm pivots, which are separate objects positioned
-        // independently below, stay exactly where the walk animation expects them) — a
-        // plain uniform capsule reads as a soft cylinder; this gentle per-gender taper
-        // reads as an actual ribcage/shoulder line instead.
-        const buildW = look?.build === 'broad' ? 1.12 : look?.build === 'slim' ? 0.9 : 1;
-        torso.scale.set((cfg.gender === 'feminine' ? 1.02 : 1.1) * buildW, 1, cfg.gender === 'feminine' ? 0.92 : 1);
-        // Short neck so the head doesn't look like it's resting directly on the collar —
-        // purely a fill piece between torso top (~1.38) and the head sphere below.
-        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 8), skinMat);
-        neck.position.y = 1.36;
-        // A slightly smaller, less bobble-headed sphere than before — closer to an adult
-        // head-to-body ratio while staying simple/low-poly.
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), skinMat);
-        head.position.y = 1.445;
-        g.add(torso, neck, head);
-
-        // Two small eyes on the front (+Z) face of the head, so a standing NPC actually has
-        // a legible "front" once it's rotated to face a given direction — previously the
-        // whole body was rotationally symmetric and facing was invisible regardless of dir.
-        const eyeMat = new THREE.MeshStandardMaterial({ color: look?.eyeColor ? new THREE.Color(look.eyeColor) : 0x241d1a, roughness: 0.4 });
-        const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
-        const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.05, head.position.y + 0.01, 0.128);
-        const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.05, head.position.y + 0.01, 0.128);
-        g.add(eyeL, eyeR);
-
-        const hairStyle = look?.hairStyle ?? cfg.hair;
-        if (hairStyle !== 'bald') {
-          if (hairStyle === 'afro') {
-            const afro = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 12, 0, Math.PI * 2, 0, 2.2), hairMat);
-            afro.position.y = head.position.y + 0.05;
-            g.add(afro);
-          } else {
-            const capAngle = hairStyle === 'long' ? 2.4 : hairStyle === 'buzz' ? 1.55 : 1.9;
-            const hair = new THREE.Mesh(new THREE.SphereGeometry(hairStyle === 'buzz' ? 0.146 : 0.15, 12, 10, 0, Math.PI * 2, 0, capAngle), hairMat);
-            hair.position.y = head.position.y + (hairStyle === 'buzz' ? 0.025 : 0.045);
-            if (hairStyle === 'long') { const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.32, 4, 6), hairMat); back.position.y = 1.32; g.add(back); }
-            if (hairStyle === 'ponytail') {
-              const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.26, 4, 6), hairMat);
-              tail.position.set(0, head.position.y - 0.1, -0.17); tail.rotation.x = -0.25;
-              g.add(tail);
-            }
-            if (hairStyle === 'bun') {
-              const bun = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), hairMat);
-              bun.position.set(0, head.position.y + 0.185, -0.03);
-              g.add(bun);
-            }
-            if (hairStyle === 'spiky') {
-              const spikeGeo = new THREE.ConeGeometry(0.03, 0.09, 5);
-              for (let i = 0; i < 7; i++) {
-                const a = (i / 7) * Math.PI * 2;
-                const spike = new THREE.Mesh(spikeGeo, hairMat);
-                const r = i === 0 ? 0 : 0.085;
-                spike.position.set(Math.cos(a) * r, head.position.y + 0.17 - (i === 0 ? 0 : 0.02), Math.sin(a) * r);
-                if (i !== 0) { spike.rotation.z = -Math.cos(a) * 0.5; spike.rotation.x = Math.sin(a) * 0.5; }
-                g.add(spike);
-              }
-            }
-            if (hairStyle === 'sidepart') {
-              const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.06), hairMat);
-              fringe.position.set(-0.045, head.position.y + 0.1, 0.115); fringe.rotation.z = 0.35;
-              g.add(fringe);
-            }
-            g.add(hair);
-          }
+      // --- challengers (quest NPCs) ---------------------------------------------------------
+      // Floating status icon above every quest NPC:
+      //   gold !  = new quest available   purple ? = accepted / in progress   green ✓ = completed
+      // Textures are built once and shared; each marker just swaps its map when the quest
+      // state changes (see the animate loop), so there is no per-frame allocation.
+      type QuestMarkerState = 'available' | 'active' | 'done';
+      const QUEST_MARKER_COLORS: Record<QuestMarkerState, string> = { available: '#ffc83d', active: '#b583ff', done: '#4ade80' };
+      const makeQuestGlyphTexture = (state: QuestMarkerState) => makeCanvasTexture((cctx, size) => {
+        cctx.clearRect(0, 0, size, size);
+        const color = QUEST_MARKER_COLORS[state];
+        cctx.lineJoin = 'round'; cctx.lineCap = 'round';
+        cctx.shadowColor = color; cctx.shadowBlur = state === 'available' ? 22 : 12;
+        cctx.fillStyle = color; cctx.strokeStyle = color;
+        if (state === 'done') {
+          cctx.lineWidth = size * 0.17;
+          cctx.beginPath();
+          cctx.moveTo(size * 0.22, size * 0.54); cctx.lineTo(size * 0.43, size * 0.74); cctx.lineTo(size * 0.79, size * 0.28);
+          cctx.stroke();
+        } else {
+          cctx.font = `900 ${Math.round(size * 0.86)}px "Arial Black", Impact, sans-serif`;
+          cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
+          cctx.lineWidth = size * 0.07; cctx.strokeStyle = 'rgba(40,24,6,0.9)';
+          const glyph = state === 'available' ? '!' : '?';
+          cctx.shadowBlur = 0; cctx.strokeText(glyph, size / 2, size * 0.54);
+          cctx.shadowColor = color; cctx.shadowBlur = state === 'available' ? 22 : 12;
+          cctx.fillText(glyph, size / 2, size * 0.54);
         }
+      }, 128);
+      const questMarkerTextures: Record<QuestMarkerState, THREE.CanvasTexture> = {
+        available: makeQuestGlyphTexture('available'),
+        active: makeQuestGlyphTexture('active'),
+        done: makeQuestGlyphTexture('done'),
+      };
+      const questGlowTexture = makeCanvasTexture((cctx, size) => {
+        const g = cctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.35, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        cctx.clearRect(0, 0, size, size); cctx.fillStyle = g; cctx.fillRect(0, 0, size, size);
+      }, 64);
+      const getQuestMarkerState = (id: string): QuestMarkerState =>
+        defeatedIdsRef.current.includes(id) ? 'done' : acceptedIdsRef.current.includes(id) ? 'active' : 'available';
+      const QUEST_MARKER_BASE_Y = 2.15;
 
-        // Legs and arms swing from real hip/shoulder pivots (empty Groups placed at the
-        // joint height), with the limb mesh — and, for legs, the shoe — as children offset
-        // *below* that pivot. Rotating the pivot therefore carries the whole limb (foot
-        // included) through the swing together, the same way a real leg or arm moves from
-        // its joint. Previously the leg capsule and shoe were separate, independently-placed
-        // siblings: rotating the leg mesh spun it around its own midpoint while the shoe
-        // stayed glued to the floor, which is what produced the "gliding/ice-skating" look
-        // instead of a walk — the feet never actually moved with the legs. The final world
-        // position of every mesh below is unchanged from before, so the idle/standing pose
-        // looks identical; only the pivot origin used for animation has moved to the joint.
-        const legGeo = new THREE.CapsuleGeometry(0.085, 0.42, 4, 6);
-        const legLen = 0.42 + 2 * 0.085; // full capsule height including the rounded caps
-        const hipY = 0.715; // matches the previous leg capsule's top (0.42 + legLen/2)
-        const shoeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.2);
-        function makeLeg(xOff: number): THREE.Group {
-          const pivot = new THREE.Group();
-          pivot.position.set(xOff, hipY, 0);
-          const leg = new THREE.Mesh(legGeo, bottomMat);
-          leg.position.y = -legLen / 2;
-          const shoe = new THREE.Mesh(shoeGeo, shoeMat);
-          shoe.position.set(0, 0.06 - hipY, 0.03); // world y=0.06 at rest, same as before
-          pivot.add(leg, shoe);
-          return pivot;
-        }
-        const legPivotL = makeLeg(-0.095);
-        const legPivotR = makeLeg(0.095);
-        g.add(legPivotL, legPivotR);
-
-        const armGeo = new THREE.CapsuleGeometry(0.055, 0.38, 4, 6);
-        const armLen = 0.38 + 2 * 0.055;
-        const shoulderY = 0.95 + armLen / 2; // matches the previous arm capsule's top
-        function makeArm(xOff: number): { pivot: THREE.Group; mesh: THREE.Mesh } {
-          const pivot = new THREE.Group();
-          pivot.position.set(xOff, shoulderY, 0);
-          const mesh = new THREE.Mesh(armGeo, topMat);
-          mesh.position.y = -armLen / 2;
-          pivot.add(mesh);
-          return { pivot, mesh };
-        }
-        const armL = makeArm(-0.26 * buildW);
-        const armR = makeArm(0.26 * buildW);
-        g.add(armL.pivot, armR.pivot);
-
-        if (look) {
-          const dark = new THREE.MeshStandardMaterial({ color: 0x171a2c, roughness: 0.5 });
-          const accent = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.accentHex ?? '#e0b13d'), roughness: 0.55 });
-          const hy = head.position.y;
-          const chestZ = 0.19 * (cfg.gender === 'feminine' ? 0.92 : 1) + 0.006;
-          // Brows + mouth: part of what makes each face read as a different person.
-          if (look.brows) {
-            const bh = look.brows === 'thick' ? 0.018 : 0.009;
-            for (const sx of [-1, 1]) { const brow = new THREE.Mesh(new THREE.BoxGeometry(0.05, bh, 0.01), hairMat); brow.position.set(sx * 0.05, hy + 0.05, 0.133); g.add(brow); }
-          }
-          if (look.mouth) {
-            let mouth: THREE.Mesh;
-            if (look.mouth === 'smile' || look.mouth === 'grin') {
-              mouth = new THREE.Mesh(new THREE.TorusGeometry(look.mouth === 'grin' ? 0.036 : 0.028, look.mouth === 'grin' ? 0.009 : 0.006, 5, 10, Math.PI), new THREE.MeshStandardMaterial({ color: look.mouth === 'grin' ? 0xf3ede0 : 0x4a2424, roughness: 0.5 }));
-              mouth.rotation.z = Math.PI; mouth.position.set(0, hy - 0.045, 0.128);
-            } else {
-              mouth = new THREE.Mesh(new THREE.BoxGeometry(look.mouth === 'stern' ? 0.06 : 0.04, look.mouth === 'stern' ? 0.011 : 0.008, 0.008), new THREE.MeshStandardMaterial({ color: 0x4a2424, roughness: 0.5 }));
-              mouth.position.set(0, hy - 0.06, 0.13);
-            }
-            g.add(mouth);
-          }
-          if (look.facial === 'beard') {
-            const beard = new THREE.Mesh(new THREE.SphereGeometry(0.146, 14, 10, 0, Math.PI * 2, 2.05, 0.85), hairMat);
-            beard.position.y = hy; g.add(beard);
-          } else if (look.facial === 'mustache') {
-            const stache = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.018, 0.02), hairMat);
-            stache.position.set(0, hy - 0.033, 0.131); g.add(stache);
-          } else if (look.facial === 'goatee') {
-            const goat = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), hairMat);
-            goat.scale.set(1, 1.3, 0.8); goat.position.set(0, hy - 0.115, 0.1); g.add(goat);
-          }
-          if (look.glasses) {
-            if (look.glasses === 'goggles') {
-              const band = new THREE.Mesh(new THREE.TorusGeometry(0.143, 0.009, 6, 24), accent);
-              band.rotation.x = Math.PI / 2; band.position.y = hy + 0.012; g.add(band);
-            }
-            for (const sx of [-1, 1]) {
-              const rim = look.glasses === 'square'
-                ? new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 4, 4), dark)
-                : new THREE.Mesh(new THREE.TorusGeometry(0.033, look.glasses === 'goggles' ? 0.011 : 0.006, 6, 16), look.glasses === 'goggles' ? accent : dark);
-              if (look.glasses === 'square') rim.rotation.z = Math.PI / 4;
-              rim.position.set(sx * 0.052, hy + 0.012, 0.134); g.add(rim);
-            }
-            const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.006), dark);
-            bridge.position.set(0, hy + 0.018, 0.138); g.add(bridge);
-          }
-          if (look.headwear === 'cap') {
-            const dome = new THREE.Mesh(new THREE.SphereGeometry(0.153, 14, 10, 0, Math.PI * 2, 0, 1.5), accent);
-            dome.position.y = hy + 0.03; g.add(dome);
-            const brim = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.09), accent);
-            brim.position.set(0, hy + 0.045, 0.185); g.add(brim);
-          } else if (look.headwear === 'beanie') {
-            const dome = new THREE.Mesh(new THREE.SphereGeometry(0.157, 14, 10, 0, Math.PI * 2, 0, 1.75), accent);
-            dome.position.y = hy + 0.03; g.add(dome);
-            const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.153, 0.02, 6, 20), new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.8 }));
-            cuff.rotation.x = Math.PI / 2; cuff.position.y = hy + 0.005; g.add(cuff);
-          } else if (look.headwear === 'headband') {
-            const band = new THREE.Mesh(new THREE.TorusGeometry(0.126, 0.013, 6, 24), accent);
-            band.rotation.x = Math.PI / 2; band.position.y = hy + 0.075; g.add(band);
-          } else if (look.headwear === 'mortarboard') {
-            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.05, 10), dark);
-            base.position.y = hy + 0.14; g.add(base);
-            const board = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.016, 0.34), dark);
-            board.position.y = hy + 0.17; board.rotation.y = Math.PI / 4; g.add(board);
-            const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.11, 5), accent);
-            tassel.position.set(0.15, hy + 0.115, 0.15); g.add(tassel);
-          }
-          if (look.neckwear === 'tie') {
-            const tie = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.012), accent);
-            tie.position.set(0, 1.03, chestZ + 0.004); g.add(tie);
-            const knot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.02), accent);
-            knot.position.set(0, 1.19, chestZ); g.add(knot);
-          } else if (look.neckwear === 'bowtie') {
-            for (const sx of [-1, 1]) { const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.02), accent); wing.position.set(sx * 0.038, 1.255, 0.18); wing.rotation.z = sx * 0.4; g.add(wing); }
-            const knot = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.035, 0.024), accent);
-            knot.position.set(0, 1.255, 0.182); g.add(knot);
-          } else if (look.neckwear === 'scarf') {
-            const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.034, 6, 18), accent);
-            scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.1 * buildW, 0.95, 1); scarf.position.y = 1.3; g.add(scarf);
-          } else if (look.neckwear === 'lanyard') {
-            const strap = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.3, 0.008), accent);
-            strap.position.set(0, 1.04, chestZ); g.add(strap);
-            const card = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.07, 0.01), new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6 }));
-            card.position.set(0, 0.86, chestZ); g.add(card);
-          } else if (look.neckwear === 'whistle') {
-            const cord = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.24, 0.006), dark);
-            cord.position.set(0.03, 1.13, chestZ - 0.002); cord.rotation.z = 0.3; g.add(cord);
-            const whistle = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), accent);
-            whistle.position.set(0.07, 1.02, chestZ + 0.006); g.add(whistle);
-          }
-          if (look.badge) {
-            const badge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.034, 0.008), new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.6 }));
-            badge.position.set(-0.1 * buildW, 1.1, chestZ + 0.002); g.add(badge);
-          }
-          // Whole-figure height: scaling about the feet keeps them planted on the floor.
-          if (look.height && look.height !== 1) g.scale.setScalar(look.height);
-        }
-
-        g.userData.legL = legPivotL; g.userData.legR = legPivotR;
-        g.userData.armL = armL.mesh; g.userData.armR = armR.mesh;
-        g.userData.armPivotL = armL.pivot; g.userData.armPivotR = armR.pivot;
-        g.userData.torso = torso;
-        return g;
-      }
-
-      // --- challengers -------------------------------------------------------------------
       const challengerMeshes = new Map<string, THREE.Group>();
       challengers.forEach((term) => {
         const cfg = challengerAvatars.get(term.id)!;
         const mesh = makeHumanoid(cfg, 0xff5555);
         mesh.position.set(term.x, 0, term.y);
         mesh.rotation.y = term.dir;
-        const badgeTex = makeCanvasTexture((cctx, size) => {
-          cctx.clearRect(0, 0, size, size);
-          cctx.fillStyle = 'rgba(20,10,10,0.85)';
-          cctx.beginPath(); cctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2); cctx.fill();
-          cctx.strokeStyle = '#f8b84e'; cctx.lineWidth = 3; cctx.stroke();
-          cctx.font = 'bold 30px sans-serif'; cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
-          cctx.fillText('⚔', size / 2, size / 2 + 2);
-        }, 64);
-        const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex, transparent: true }));
-        marker.scale.set(0.32, 0.32, 1);
-        marker.position.set(term.x, 1.95, term.y);
+        const state = getQuestMarkerState(term.id);
+        const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: questMarkerTextures[state], transparent: true }));
+        marker.scale.set(0.4, 0.4, 1);
+        marker.position.set(term.x, QUEST_MARKER_BASE_Y, term.y);
         marker.userData.target = { kind: 'challenger', data: term };
         marker.userData.worldX = term.x; marker.userData.worldY = term.y;
+        marker.userData.state = state;
+        // Soft additive halo behind the icon — only visible while a quest is available.
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: questGlowTexture, color: new THREE.Color(QUEST_MARKER_COLORS.available), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+        glow.scale.set(0.95, 0.95, 1);
+        glow.position.set(term.x, QUEST_MARKER_BASE_Y, term.y);
+        glow.renderOrder = -1;
         mesh.userData.target = marker.userData.target;
         mesh.userData.worldX = term.x; mesh.userData.worldY = term.y;
         mesh.userData.marker = marker;
-        worldGroup.add(mesh, marker);
+        mesh.userData.glow = glow;
+        worldGroup.add(mesh, marker, glow);
         interactiveObjects.push(mesh, marker);
         challengerMeshes.set(term.id, mesh);
       });
@@ -9874,22 +11108,11 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         const mesh = makeHumanoid(guide.avatar, 0x67cdd1);
         mesh.position.set(guide.x, 0, guide.y);
         mesh.rotation.y = guide.dir;
-        const bubbleTex = makeCanvasTexture((cctx, size) => {
-          cctx.clearRect(0, 0, size, size);
-          cctx.fillStyle = 'rgba(10,30,28,0.85)';
-          cctx.beginPath(); cctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2); cctx.fill();
-          cctx.strokeStyle = '#67cdd1'; cctx.lineWidth = 3; cctx.stroke();
-          cctx.font = '28px sans-serif'; cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
-          cctx.fillText('💬', size / 2, size / 2 + 2);
-        }, 64);
-        const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, transparent: true }));
-        marker.scale.set(0.3, 0.3, 1);
-        marker.position.set(guide.x, 1.9, guide.y);
+        // Ordinary NPCs deliberately carry NO floating marker — only quest givers do.
         const target = { kind: 'npc' as const, data: guide };
-        marker.userData.target = target; marker.userData.worldX = guide.x; marker.userData.worldY = guide.y;
         mesh.userData.target = target; mesh.userData.worldX = guide.x; mesh.userData.worldY = guide.y;
-        worldGroup.add(mesh, marker);
-        interactiveObjects.push(mesh, marker);
+        worldGroup.add(mesh);
+        interactiveObjects.push(mesh);
         npcFigureMeshes.set(guide.id, mesh);
       });
 
@@ -9954,16 +11177,28 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       const hintToPoint = new THREE.Vector3();
       let viewW = 0, viewH = 0;
 
+      // Hooks assigned further down (the touch controls are created after the renderer) so a
+      // resize can re-measure the joystick and a pause can release any held touch.
+      let relayoutJoystick: (() => void) | null = null;
+      let resetJoystick: (() => void) | null = null;
+      let resetLookState: (() => void) | null = null;
+
       let resizeRaf = 0;
       const resizeCanvas = () => {
-        const w = Math.max(1, world.clientWidth);
-        const h = Math.max(1, world.clientHeight);
+        // A hidden / mid-rotation page can briefly report a 0x0 layout box. Sizing the canvas
+        // to 1x1 then (and the camera to a garbage aspect) is what makes the scene look
+        // squashed after returning — keep the last good size and let the ResizeObserver
+        // re-run this the moment real dimensions are back.
+        if (world.clientWidth < 2 || world.clientHeight < 2) return;
+        const w = world.clientWidth;
+        const h = world.clientHeight;
         // Phones cap at 1.5x: 2-3x DPR roughly doubles fill cost for little visible gain.
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
         renderer.setSize(w, h, false);
         viewW = w; viewH = h;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        relayoutJoystick?.();
       };
       const scheduleResize = () => {
         if (resizeRaf) return;
@@ -9983,6 +11218,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
 
       const hideFieldUi = (keepBadge = false) => {
         if (prompt.style.display !== 'none') prompt.style.display = 'none';
+        promptKey = '';
         if (!keepBadge && badge.style.display !== 'none') badge.style.display = 'none';
         // Whatever was under the cursor stops being clickable the moment the world
         // freezes for an interaction, so drop any lingering pointer cursor right away
@@ -10012,45 +11248,14 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
 
       const interactChallenger = (target: (typeof challengers)[number]) => {
         if (!target.active) return;
-        // An interaction (card up, or already handing off to the briefing/battle
-        // screen) is already in flight — ignore this click/tap/'E' rather than
-        // opening a second card or firing a second onFoundRef hand-off for the
-        // same or a different NPC. Cleared by dismissDiscovery once the card
-        // currently showing is resolved (see below).
+        // An interaction is already in flight — ignore a second click/tap/'E'.
         if (interactionActive) return;
-        if (defeatedIdsRef.current.includes(target.id)) {
-          interactionActive = true;
-          roamingActive = false;
-          hideFieldUi();
-          if (document.pointerLockElement === canvas) document.exitPointerLock();
-          pushDiscovery({
-            title: `[${target.area}]`,
-            body: `${target.name} — QUEST CLEARED. Tap to retry and try to beat your best score.`,
-            onTap: () => onFoundRef.current(target, { x: playerX, y: playerY, angle: playerAngle }),
-            duration: 0,
-          });
-          return;
-        }
+        // First meeting is still recorded (minimap signal / discovery list) but no longer
+        // adds an extra "QUEST FOUND" card: interacting opens the quest dialogue directly.
         if (!signaledIds.has(target.id)) {
           signaledIds.add(target.id);
           onDiscoverRef.current('challenger', target.id);
-          interactionActive = true;
-          roamingActive = false;
-          hideFieldUi();
-          if (document.pointerLockElement === canvas) document.exitPointerLock();
-          pushDiscovery({
-            title: '✦ QUEST FOUND',
-            body: `${target.name} — ${target.area.replace(/^[^\s]+ /, '')}.`,
-            onTap: () => onFoundRef.current(target, { x: playerX, y: playerY, angle: playerAngle }),
-            duration: 0,
-          });
-          return;
         }
-        // Already discovered and not defeated: no card needed, hand off to the
-        // briefing straight away. No discovery card will dismiss to clear the
-        // guard here, so clear it right after the (synchronous) hand-off — if the
-        // parent screen swaps away (the normal case) this is moot; if it doesn't,
-        // the player is left able to interact again rather than stuck.
         interactionActive = true;
         roamingActive = false;
         hideFieldUi();
@@ -10126,7 +11331,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
 
       // Matches each target kind's actual in-world icon height (challenger's ⚔ badge, NPC's
       // 💬 bubble, etc.) so the DOM hint badge lines up with the icon it's standing in for.
-      const HINT_ICON_HEIGHT: Record<InteractTarget['kind'], number> = { challenger: 1.95, npc: 1.9, note: 0.85, gate: 1.4 };
+      const HINT_ICON_HEIGHT: Record<InteractTarget['kind'], number> = { challenger: 2.15, npc: 1.9, note: 0.85, gate: 1.4 };
 
       const projectHintPoint = (gx: number, gy: number, height: number): { x: number; y: number } | null => {
         camera.getWorldDirection(hintCamDir);
@@ -10147,22 +11352,57 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       // NPC/guide. Nothing here ever marks a target as "used up"; only the underlying
       // interact()/interactChallenger()/interactFriendlyNpc() calls do that, and the
       // hint itself never permanently disables.
+      const touchUi = isTouchPrimaryDevice();
+      let promptKey = '';
+      const hidePromptCard = () => { if (prompt.style.display !== 'none') prompt.style.display = 'none'; promptKey = ''; };
+      // Name + quest title + action for whichever quest NPC / ordinary NPC is in range.
+      const updatePromptCard = (nearest: { target: InteractTarget } | null) => {
+        const nameEl = promptNameRef.current, questEl = promptQuestRef.current, statusEl = promptStatusRef.current, btnEl = promptBtnRef.current;
+        if (!nearest || !nameEl || !questEl || !statusEl || !btnEl || (nearest.target.kind !== 'challenger' && nearest.target.kind !== 'npc')) { hidePromptCard(); return; }
+        let key: string, name: string, quest: string, status: string, tone: string, label: string;
+        if (nearest.target.kind === 'challenger') {
+          const c = nearest.target.data;
+          const st = getQuestMarkerState(c.id);
+          const role = getChallengerAvatar(c).look?.archetype; key = `c:${c.id}:${st}`; name = c.name; quest = role ? `${role} · ${c.questTitle}` : c.questTitle; tone = st;
+          status = st === 'available' ? 'NEW QUEST' : st === 'active' ? 'IN PROGRESS' : 'COMPLETED';
+          label = st === 'available' ? 'View quest' : st === 'active' ? 'Resume quest' : 'Replay quest';
+        } else {
+          const n = nearest.target.data;
+          key = `n:${n.id}`; name = n.name; quest = ''; status = ''; tone = 'npc'; label = 'Talk';
+        }
+        if (key !== promptKey) {
+          promptKey = key;
+          nameEl.textContent = name;
+          questEl.textContent = quest; questEl.style.display = quest ? 'block' : 'none';
+          statusEl.textContent = status; statusEl.style.display = status ? 'inline-block' : 'none';
+          prompt.dataset.tone = tone;
+          btnEl.textContent = touchUi ? 'INTERACT' : `[E] ${label}`;
+          btnEl.setAttribute('aria-label', `${label}: ${name}`);
+        }
+        if (prompt.style.display !== 'block') prompt.style.display = 'block';
+      };
+
       const updateInteractHint = () => {
         if (!roamingActive || interactionActive) {
           currentHintTarget = null;
           badge.style.display = 'none';
+          hidePromptCard();
           return;
         }
         const nearest = findNearestInteractable();
         const screen = nearest ? projectHintPoint(nearest.worldX, nearest.worldY, HINT_ICON_HEIGHT[nearest.target.kind]) : null;
+        // The card does not depend on the NPC being on screen — only on being in range.
+        updatePromptCard(nearest);
         if (!nearest || !screen) {
-          currentHintTarget = null;
+          currentHintTarget = nearest;
           badge.style.display = 'none';
           return;
         }
         currentHintTarget = nearest;
+        // Quest NPCs and ordinary NPCs now get the card (and its button) instead of the
+        // floating badge; notes and gates keep the badge.
+        if (nearest.target.kind === 'challenger' || nearest.target.kind === 'npc') { badge.style.display = 'none'; return; }
         if (badge.style.display !== 'flex') badge.style.display = 'flex';
-        // transform only (badge is anchored at 0,0 in CSS): moves on the compositor, no layout.
         badge.style.transform = `translate(${screen.x.toFixed(1)}px, ${screen.y.toFixed(1)}px) translate(-50%, -50%)`;
       };
 
@@ -10191,7 +11431,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           if (key === '+' || key === '=') setCameraZoomFromInput(-1);
           if (key === '-') setCameraZoomFromInput(1);
           if (key === 'e') {
-            const hit = hitTestAtCenter();
+            const hit = hitTestAtCenter() ?? currentHintTarget;
             if (hit) interact(hit.target, hit.worldX, hit.worldY);
           }
         }
@@ -10263,6 +11503,11 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         mouseDY = 0;
         touchLookDX = 0;
         touchLookDY = 0;
+        // A finger that was down when the app lost focus never delivers its pointerup;
+        // left alone it keeps the joystick pushed (the player "walks on its own") or leaves a
+        // phantom second look-pointer that turns every later drag into a pinch.
+        resetJoystick?.();
+        resetLookState?.();
       };
       const handlePointerLockChange = () => {
         pointerLocked = document.pointerLockElement === canvas;
@@ -10289,6 +11534,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       canvas.addEventListener('mouseenter', handleCanvasMouseEnter);
       canvas.addEventListener('mouseleave', handleCanvasMouseLeave);
       badge.addEventListener('click', handleHintBadgeActivate);
+      promptBtnRef.current?.addEventListener('click', handleHintBadgeActivate);
+      promptBtnRef.current?.addEventListener('touchstart', handleHintBadgeActivate, { passive: false });
       badge.addEventListener('touchstart', handleHintBadgeActivate, { passive: false });
       document.addEventListener('pointerlockchange', handlePointerLockChange);
 
@@ -10298,10 +11545,29 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         const leftThumb = leftThumbRef.current;
 
         if (leftZone && leftThumb) {
-          const PAD = 116, THUMB = 42, CENTER = PAD / 2, HALF_THUMB = THUMB / 2;
-          const MAX_DIST = CENTER - HALF_THUMB - 4;
-          const restTransform = `translate(${CENTER - HALF_THUMB}px, ${CENTER - HALF_THUMB}px)`;
-          leftThumb.style.transform = restTransform;
+          // Measured from the live element, not hard-coded: CSS shrinks the pad from 116px to
+          // 104px/92px on short landscape phones, and a fixed 116 mis-centred the thumb and the
+          // travel radius there. Re-measured on every resize/rotation (see resizeCanvas).
+          const THUMB = 42, HALF_THUMB = THUMB / 2;
+          let CENTER = 58;
+          let MAX_DIST = CENTER - HALF_THUMB - 4;
+          let restTransform = '';
+          const measureJoystick = () => {
+            const size = leftZone.clientWidth || 116;
+            CENTER = size / 2;
+            MAX_DIST = Math.max(8, CENTER - HALF_THUMB - 4);
+            restTransform = `translate(${CENTER - HALF_THUMB}px, ${CENTER - HALF_THUMB}px)`;
+            if (!leftJoy.active) leftThumb.style.transform = restTransform;
+          };
+          measureJoystick();
+          relayoutJoystick = measureJoystick;
+          resetJoystick = () => {
+            leftJoy.active = false;
+            leftJoy.id = null;
+            leftJoy.dx = 0;
+            leftJoy.dy = 0;
+            leftThumb.style.transform = restTransform;
+          };
 
           const lStart = (e: PointerEvent) => {
             if (e.pointerType === 'mouse') return;
@@ -10351,6 +11617,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
             leftZone.removeEventListener('pointerup', lEnd);
             leftZone.removeEventListener('pointercancel', lEnd);
             leftZone.removeEventListener('lostpointercapture', lEnd);
+            relayoutJoystick = null;
+            resetJoystick = null;
           });
         }
 
@@ -10466,7 +11734,16 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           lookLayer.addEventListener('pointerup', lookEnd);
           lookLayer.addEventListener('pointercancel', lookCancel);
 
+          resetLookState = () => {
+            lookPointers.clear();
+            pinchLastDistance = 0;
+            wasPinching = false;
+            touchLookDX = 0;
+            touchLookDY = 0;
+          };
+
           joyCleanups.push(() => {
+            resetLookState = null;
             lookLayer.removeEventListener('pointerdown', lookStart);
             lookLayer.removeEventListener('pointermove', correctedLookMove);
             lookLayer.removeEventListener('pointerup', lookEnd);
@@ -10501,6 +11778,13 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       // that merely runs past it: the flanks are solid, so the only way in is through
       // the open front or back, exactly like a real staircase with real side walls.
       function circleHitsStairSide(cx: number, cy: number, radius: number) {
+        for (let i = 0; i < postBoxes.length; i++) {
+          const bxx = postBoxes[i];
+          const closestX = Math.max(bxx.x0, Math.min(cx, bxx.x1));
+          const closestY = Math.max(bxx.y0, Math.min(cy, bxx.y1));
+          const dx = cx - closestX, dy = cy - closestY;
+          if (dx * dx + dy * dy < radius * radius) return true;
+        }
         for (let i = 0; i < stairSideBoxes.length; i++) {
           const bxx = stairSideBoxes[i];
           const closestX = Math.max(bxx.x0, Math.min(cx, bxx.x1));
@@ -10590,10 +11874,9 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       // Refresh / tab close / app switched away on mobile: save whatever we have now.
       // (Best effort — the write is queued in Firestore's local persistence if the page
       // dies before it reaches the server, and is sent on the next load.)
-      const handleVisibilityForSave = () => { if (document.visibilityState === 'hidden') flushPlayerPosition(); };
-      window.addEventListener('pagehide', flushPlayerPosition);
+      // pagehide / visibilitychange are owned by the lifecycle block below (pauseGame flushes the
+      // save), so there is exactly one listener per event instead of several overlapping ones.
       window.addEventListener('beforeunload', flushPlayerPosition);
-      document.addEventListener('visibilitychange', handleVisibilityForSave);
 
       // Camera clearance: march outward from the player toward the camera's ideal spot
       // in small fixed steps, testing each step against the same circle-vs-tile collision
@@ -10637,6 +11920,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       // Cached per-id animation seeds + sway list: the old loop re-hashed id strings and
       // re-scanned every worldGroup child on every frame.
       const seedCache = new Map<string, number>();
+      // applyQuestNpcIdle is shared with the battle arena and now lives at module scope (see above AvatarFigure).
       const seedOf = (id: string) => { let v = seedCache.get(id); if (v === undefined) { v = hashSeed(id); seedCache.set(id, v); } return v; };
       let swayNodes: THREE.Object3D[] | null = null;
       function updateScene(dt: number, now: number) {
@@ -10744,13 +12028,39 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           const mesh = challengerMeshes.get(term.id);
           if (!mesh) return;
           mesh.position.set(term.x, 0, term.y);
-          const bob = Math.sin(now / 260 + seedOf(term.id)) * 0.02;
+          const lift = applyQuestNpcIdle(mesh, term.dir, term.id, now);
+          const bob = Math.sin(now / 260 + seedOf(term.id)) * 0.02 + lift;
           mesh.position.y = bob;
           const marker = mesh.userData.marker as THREE.Sprite | undefined;
+          const glow = mesh.userData.glow as THREE.Sprite | undefined;
           if (marker) {
-            const cleared = defeatedIdsRef.current.includes(term.id);
-            marker.visible = !cleared;
-            marker.position.set(term.x, 1.95 + bob, term.y);
+            const qState = getQuestMarkerState(term.id);
+            const mat = marker.material as THREE.SpriteMaterial;
+            if (marker.userData.state !== qState) {
+              marker.userData.state = qState;
+              mat.map = questMarkerTextures[qState];
+              mat.needsUpdate = true;
+            }
+            marker.visible = true;
+            const seed = seedOf(term.id);
+            if (qState === 'available') {
+              // Gentle float + breathing scale + soft halo pulse.
+              const t = now / 1000 + seed;
+              const y = QUEST_MARKER_BASE_Y + Math.sin(t * 2.4) * 0.07;
+              const pulse = 1 + Math.sin(t * 3.2) * 0.07;
+              marker.position.set(term.x, y + bob, term.y);
+              marker.scale.set(0.4 * pulse, 0.4 * pulse, 1);
+              if (glow) {
+                glow.visible = true;
+                glow.position.set(term.x, y + bob, term.y);
+                glow.scale.set(0.95 * pulse, 0.95 * pulse, 1);
+                (glow.material as THREE.SpriteMaterial).opacity = 0.38 + Math.sin(t * 3.2) * 0.14;
+              }
+            } else {
+              marker.position.set(term.x, QUEST_MARKER_BASE_Y - 0.05 + Math.sin(now / 900 + seed) * 0.025 + bob, term.y);
+              marker.scale.set(0.34, 0.34, 1);
+              if (glow) glow.visible = false;
+            }
           }
         });
         friendlyNpcs.forEach((guide) => {
@@ -10870,8 +12180,15 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         worldGroup.children.forEach(freeze);
       }
 
+      let loopPaused = false;
+      let glContextLost = false;
       let lastTime = performance.now();
       function gameLoop(timestamp: number) {
+        // `raf` is "the id of the one pending frame, or 0 if none". Clearing it first and
+        // bailing while paused/context-lost is what lets startLoop() resume without ever
+        // stacking a second loop on top of this one.
+        raf = 0;
+        if (loopPaused || glContextLost) return;
         const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
         lastTime = timestamp;
         updateNpcRetreats(timestamp);
@@ -10952,15 +12269,103 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       }
       raf = requestAnimationFrame(gameLoop);
 
+      /* ---------------------------------------------------------------------------------
+       * LIFECYCLE: app switch, tab switch, lock screen, bfcache, rotation, GL context loss.
+       * Nothing here tears the world down — the scene, player state, camera and every
+       * discovery set stay in memory. We only stop *drawing/stepping* while hidden, drop any
+       * stale input, and make sure exactly one loop (and one set of listeners) exists.
+       * ------------------------------------------------------------------------------- */
+      const startLoop = () => {
+        if (loopPaused || glContextLost || raf) return;   // never arm a second loop
+        lastTime = performance.now();                      // no giant dt after a long pause
+        raf = requestAnimationFrame(gameLoop);
+      };
+      const persistLive = () => {
+        if (!Number.isFinite(playerX) || !Number.isFinite(playerY) || !Number.isFinite(playerAngle)) return;
+        writeLivePosition(sessionScope, { x: playerX, y: playerY, angle: playerAngle, pitch: userPitchOffset, cameraDistance: targetCameraDistance, savedAt: Date.now() });
+      };
+      const clearTransientInput = () => { handleWindowBlur(); };
+      const pauseGame = () => {
+        if (loopPaused) return;
+        loopPaused = true;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        clearTransientInput();
+        if (document.pointerLockElement === canvas) { try { document.exitPointerLock(); } catch { /* ignore */ } }
+        persistLive();          // synchronous: survives the page being killed right after
+        flushPlayerPosition();  // async/best-effort: Firestore
+      };
+      let settleTimers: number[] = [];
+      const scheduleSettleResize = () => {
+        scheduleResize();
+        // Browsers finish the rotate animation / URL-bar collapse after the event fires.
+        settleTimers.forEach((t) => window.clearTimeout(t));
+        settleTimers = [150, 450, 900].map((ms) => window.setTimeout(() => {
+          if (document.visibilityState !== 'hidden') resizeCanvas();
+        }, ms));
+      };
+      const resumeGame = () => {
+        if (document.visibilityState === 'hidden') return;
+        loopPaused = false;
+        if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+        resizeCanvas();          // orientation / viewport may have changed while away
+        scheduleSettleResize();
+        startLoop();
+      };
+      const onVisibilityChange = () => { if (document.visibilityState === 'hidden') pauseGame(); else resumeGame(); };
+      const onPageHide = () => pauseGame();
+      const onPageShow = () => resumeGame();   // also fires when restored from the back/forward cache
+      const onFocus = () => resumeGame();
+      const onContextLost = (e: Event) => {
+        e.preventDefault();      // required, otherwise the browser will never try to restore it
+        glContextLost = true;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      };
+      const onContextRestored = () => {
+        // three.js re-initialises its own GL state/textures in its own listener (registered first).
+        glContextLost = false;
+        resizeCanvas();
+        startLoop();
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('freeze', onPageHide);
+      document.addEventListener('resume', onPageShow);
+      window.addEventListener('pagehide', onPageHide);
+      window.addEventListener('pageshow', onPageShow);
+      window.addEventListener('focus', onFocus);
+      canvas.addEventListener('webglcontextlost', onContextLost, false);
+      canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+      const screenOrientation = window.screen?.orientation;
+      screenOrientation?.addEventListener?.('change', scheduleSettleResize);
+      window.visualViewport?.addEventListener('resize', scheduleResize);
+      const worldResizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => scheduleResize()) : null;
+      worldResizeObserver?.observe(world);
+      const liveSessionTimer = window.setInterval(() => { if (!loopPaused) persistLive(); }, 1000);
+
       return () => {
+        // Detach lifecycle listeners FIRST: the forceContextLoss() at the bottom fires
+        // 'webglcontextlost', which must not be treated as a real loss by onContextLost.
+        loopPaused = true;
+        canvas.removeEventListener('webglcontextlost', onContextLost, false);
+        canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('freeze', onPageHide);
+        document.removeEventListener('resume', onPageShow);
+        window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('pageshow', onPageShow);
+        window.removeEventListener('focus', onFocus);
+        screenOrientation?.removeEventListener?.('change', scheduleSettleResize);
+        window.visualViewport?.removeEventListener('resize', scheduleResize);
+        worldResizeObserver?.disconnect();
+        settleTimers.forEach((t) => window.clearTimeout(t));
+        window.clearInterval(liveSessionTimer);
+        persistLive();
         // Final save on every way out of the scene: Exit button, leaving for a quest
         // briefing/battle, switching screens, or the whole app unmounting.
         window.clearInterval(positionSaveTimer);
-        window.removeEventListener('pagehide', flushPlayerPosition);
         window.removeEventListener('beforeunload', flushPlayerPosition);
-        document.removeEventListener('visibilitychange', handleVisibilityForSave);
         flushPlayerPosition();
         cancelAnimationFrame(raf);
+        raf = 0;
         if (resizeRaf) cancelAnimationFrame(resizeRaf);
         window.removeEventListener('resize', scheduleResize);
         window.removeEventListener('orientationchange', scheduleResize);
@@ -10980,6 +12385,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         discoveryBtn.removeEventListener('click', handleDiscoveryTap);
         discoveryBtn.removeEventListener('touchstart', handleDiscoveryTap);
         badge.removeEventListener('click', handleHintBadgeActivate);
+        promptBtnRef.current?.removeEventListener('click', handleHintBadgeActivate);
+        promptBtnRef.current?.removeEventListener('touchstart', handleHintBadgeActivate);
         badge.removeEventListener('touchstart', handleHintBadgeActivate);
         if (discoveryTimer) window.clearTimeout(discoveryTimer);
         joyCleanups.forEach((fn) => fn());
@@ -11074,7 +12481,14 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
             </div>
             <button className="campus-exit-btn" onClick={onExit}><X size={12} /> Exit </button>
           </div>
-          <div ref={promptRef} className="campus-prompt" />
+          <div ref={promptRef} className="campus-prompt campus-npc-card" role="status" aria-live="polite">
+            <div className="campus-npc-card-top">
+              <div className="campus-npc-card-name" ref={promptNameRef} />
+              <span className="campus-npc-card-status" ref={promptStatusRef} />
+            </div>
+            <div className="campus-npc-card-quest" ref={promptQuestRef} />
+            <button type="button" className="campus-npc-card-btn" ref={promptBtnRef} />
+          </div>
           <div className="holo-discovery-card" ref={discoveryCardRef}>
             <div className="holo-discovery-eyebrow" ref={discoveryTitleRef} />
             <div className="holo-discovery-body" ref={discoveryBodyRef} />
@@ -11098,7 +12512,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     );
   }
 
-  function QuestBriefing({ challenger, playerLevel, strand, bestScore, onAccept, onLeave }: { challenger: CampusChallenger; playerLevel: number; strand: string; bestScore?: ChallengerScore; onAccept: () => void; onLeave: () => void }) {
+  function QuestBriefing({ challenger, playerLevel, strand, bestScore, status = 'available', onAccept, onLeave }: { challenger: CampusChallenger; playerLevel: number; strand: string; bestScore?: ChallengerScore; status?: 'available' | 'active' | 'done'; onAccept: () => void; onLeave: () => void }) {
     const underleveled = playerLevel < challenger.recommendedLevel;
     // Same district-to-strand mapping the campus itself uses when you enter a district
     // (see CampusExplorer) — so the briefing tells you what you're actually about to be
@@ -11124,8 +12538,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       <div className="holo-briefing-backdrop">
         <div className="holo-briefing-panel" style={{ position: 'relative' }}>
           <button className="btn-secondary holo-briefing-close" onClick={onLeave} aria-label="Close"><X size={14} /></button>
-          <div className="eyebrow">📡 SIGNAL INVESTIGATED // QUEST DISCOVERED</div>
-          <h1 className="page-title" style={{ fontSize: 'clamp(22px, 5vw, 30px)' }}>{challenger.questTitle}</h1>
+          <div className="eyebrow">{status === 'done' ? '✓ QUEST COMPLETED' : status === 'active' ? '? QUEST IN PROGRESS' : '! NEW QUEST AVAILABLE'}</div>
+          <h1 className="page-title" style={{ fontSize: 'clamp(22px, 5vw, 30px)' }}>{challenger.questTitle}<span className={`quest-status-pill ${status}`}>{status === 'done' ? 'COMPLETED' : status === 'active' ? 'IN PROGRESS' : 'NEW'}</span></h1>
 
           {/* Topic/Subtopic: which district, and — via the player's own strand — which
               subjects it actually tests. Both come straight from real challenger/district
@@ -11137,11 +12551,24 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
 
           {/* Quest description: the challenger's own hook, one line. */}
           <div className="panel quest-briefing-intro">
-            <div className="quest-briefing-npc">
-              <AvatarFigure avatar={challengerAvatar} initials={challengerInitial} size="small" />
-              <span className="quest-briefing-name">{challenger.name}</span>
-            </div>
+            <NpcProfile layout="stacked" avatar={challengerAvatar} initials={challengerInitial} name={challenger.name} role={challengerAvatar.look?.archetype} />
             <p className="quest-briefing-statement">"{challenger.statement}"</p>
+          </div>
+
+          {/* Quest description */}
+          <div className="quest-dialogue-section">
+            <div className="quest-dialogue-label">DESCRIPTION</div>
+            <p className="quest-dialogue-desc">{challenger.lore}</p>
+          </div>
+
+          {/* Objectives — all derived from the real encounter, never invented. */}
+          <div className="quest-dialogue-section">
+            <div className="quest-dialogue-label">OBJECTIVES</div>
+            <ul className="quest-objectives">
+              <li><Check size={12} />Answer {questionCount} {focus} question{questionCount === 1 ? '' : 's'}.</li>
+              <li><Check size={12} />Score at least 60% to clear the quest.</li>
+              {timeLimits.length > 0 && <li><Timer size={12} />{minTimeLimit === maxTimeLimit ? `${minTimeLimit}s` : `${minTimeLimit}–${maxTimeLimit}s`} per question — running out of time counts as wrong.</li>}
+            </ul>
           </div>
 
           {/* Question count / difficulty — the level tag folds the "you're under-leveled"
@@ -11158,6 +12585,9 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
               <span className="tag" style={underleveled ? { color: 'var(--coral)' } : undefined}>
                 <Zap size={10} className="inline mr-1" />Lv {challenger.recommendedLevel} recommended{underleveled ? ` · you're ${challenger.recommendedLevel - playerLevel} below` : ''}
               </span>
+            </div>
+            <div className="quest-dialogue-label" style={{ marginTop: 10 }}>REWARDS</div>
+            <div className="quest-dialogue-rewards">
               <span className="tag quest-briefing-reward"><Gem size={10} className="inline mr-1" />+{challenger.rewardXp} XP</span>
               <span className="tag quest-briefing-reward"><Coins size={10} className="inline mr-1" />+{challenger.rewardCoins} credits</span>
             </div>
@@ -11174,8 +12604,8 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           {/* Skip, then Accept quest. */}
           <div className="quest-briefing-actions">
             {questionCount === 0 && <p className="muted text-sm" role="alert">No verified {focusInfo.subject || 'topic'} questions are available for your strand yet, so this quest can’t start. Please check back after the next update.</p>}
-            <button className="btn-primary" onClick={onAccept} disabled={questionCount === 0}><Swords size={15} /> Accept quest</button>
-            <button className="btn-secondary" onClick={onLeave}>Skip</button>
+            <button className="btn-primary" onClick={onAccept} disabled={questionCount === 0}><Swords size={15} /> {status === 'active' ? 'RESUME QUEST' : status === 'done' ? 'RETRY QUEST' : 'ACCEPT QUEST'}</button>
+            <button className="btn-secondary" onClick={onLeave}>DECLINE</button>
           </div>
         </div>
       </div>
@@ -11205,13 +12635,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         <div className="holo-briefing-panel npc-dialogue-panel" style={{ position: 'relative' }} role="dialog" aria-label={`Conversation with ${npc.name}`}>
           <button className="btn-secondary holo-briefing-close" onClick={onClose} aria-label="End conversation"><X size={14} /></button>
           <div className="eyebrow npc-dialogue-eyebrow">💬 CAMPUS CONVERSATION</div>
-          <div className="npc-dialogue-head">
-            <AvatarFigure avatar={npc.avatar} initials={initials} size="small" />
-            <div>
-              <h1 className="page-title" style={{ fontSize: 'clamp(19px, 4.6vw, 26px)', margin: 0 }}>{npc.name}</h1>
-              <div className="muted text-sm">{npc.role}</div>
-            </div>
-          </div>
+          <NpcProfile className="npc-dialogue-head" as="h1" avatar={npc.avatar} initials={initials} name={npc.name} role={npc.role} />
 
           {view.kind === 'root' && (
             <>
@@ -11498,6 +12922,18 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     if (!sharedGameAudioCtx) sharedGameAudioCtx = new Ctor();
     if (sharedGameAudioCtx.state === 'suspended') sharedGameAudioCtx.resume().catch(() => {});
     return sharedGameAudioCtx;
+  }
+  // Lifecycle hooks for the shared context (owned by <GameSessionGuard>): suspend while the
+  // page is hidden so nothing keeps running in the background, resume on return. On iOS the
+  // context can end up 'interrupted' after a call/app switch and only resumes inside a user
+  // gesture, which is why the guard also calls resumeGameAudio() on the next pointerdown.
+  function suspendGameAudio() {
+    const c = sharedGameAudioCtx;
+    if (c && c.state === 'running') c.suspend().catch(() => {});
+  }
+  function resumeGameAudio() {
+    const c = sharedGameAudioCtx;
+    if (c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {});
   }
   // Overlap/spam guard: every named cue below is routed through this before it's allowed
   // to actually play. Each cue has its own minimum re-trigger gap — short for UI clicks
@@ -11850,6 +13286,14 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     const questionCount = Math.max(questions.length, 1);
     const enemyHealth = Math.max(0, Math.round(100 * (1 - enemyHitsTaken / questionCount)));
     const playerHealth = Math.max(0, Math.round(100 * (1 - playerHitsTaken / questionCount)));
+    // What each 3D fighter should be doing right now: the attacker swings, the defender flinches as the hit
+    // lands (same timing as the wrapper's lunge / hit-react CSS), and once the last answer has settled the
+    // KO'd side slumps while the other celebrates. Purely visual — HP, damage and scoring are untouched.
+    const heroPhase: FighterPhase = attackPhase === 'player-attack' ? 'attack' : attackPhase === 'enemy-attack' ? 'hit' : 'idle';
+    const enemyPhase: FighterPhase = attackPhase === 'enemy-attack' ? 'attack' : attackPhase === 'player-attack' ? 'hit' : 'idle';
+    const fightSettled = attackPhase === 'idle' && resolved;
+    const heroMood: FighterMood = fightSettled && enemyHealth <= 0 ? 'victory' : fightSettled && playerHealth <= 0 ? 'defeated' : 'ready';
+    const enemyMood: FighterMood = fightSettled && playerHealth <= 0 ? 'victory' : fightSettled && enemyHealth <= 0 ? 'defeated' : 'ready';
     const opponentName = opponent?.name ?? 'the challenger';
     const opponentInitial = getInitials(opponentName);
     // Every real challenger gets the same stable look every time (see
@@ -12016,7 +13460,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
         <div className="page-toolbar">
           <div>
             <div className="eyebrow">{opponent?.questTitle ? opponent.questTitle.toUpperCase() : 'LIVE ENCOUNTER'}</div>
-            <h1 className="page-title"><em>{opponentName}</em> is waiting.</h1>
+            <h1 className="page-title npc-name-text"><em>{opponentName}</em> is waiting.</h1>
           </div>
           <button className="btn-secondary" onClick={onExit}><X size={14} /> Retreat</button>
         </div>
@@ -12030,7 +13474,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
               centered between them. Nothing here floats free over the scene. */}
           <div className="arena-wall">
             <div className="arena-plate player-plate">
-              <div className="plate-name">{profile.name}</div>
+              <div className="plate-name npc-name-text">{profile.name}</div>
               <div className="health-track"><div className="health-fill" style={{ width: `${playerHealth}%` }} /></div>
             </div>
             <div className="arena-plate center-plate">
@@ -12062,7 +13506,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
               )}
             </div>
             <div className="arena-plate enemy-plate">
-              <div className="plate-name">{opponentName}</div>
+              <div className="plate-name npc-name-text">{opponentName}</div>
               <div className="health-track"><div className="health-fill enemy-health" style={{ width: `${enemyHealth}%` }} /></div>
             </div>
           </div>
@@ -12071,22 +13515,17 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
           <div className="arena-floor">
             <div className="combatant">
               <div className={`combatant-fighter hero-fighter ${attackPhase === 'player-attack' ? 'lunge-toward-enemy' : ''} ${attackPhase === 'enemy-attack' ? 'hit-react' : ''}`}>
-                <AvatarFigure avatar={profile.avatar} initials={getInitials(profile.name)} size="large" />
+                <BattleFighter3D avatar={profile.avatar} id="player" side="hero" phase={heroPhase} mood={heroMood} initials={getInitials(profile.name)} />
               </div>
             </div>
             <div className="versus">VS</div>
             <div className="combatant">
               <div className={`combatant-fighter enemy-fighter ${attackPhase === 'enemy-attack' ? 'lunge-toward-player' : ''} ${attackPhase === 'player-attack' ? 'hit-react' : ''}`}>
-                {/* Mirrored on its own inner wrapper (not the animated outer one) so the
-                    constant "facing left, toward the player" flip never fights with the
-                    lunge/hit-react transform animations applied above it. */}
-                <div className="enemy-fighter-flip">
-                  <AvatarFigure
-                    avatar={opponentAvatar}
-                    initials={opponentInitial}
-                    size="large"
-                  />
-                </div>
+                {/* The opponent is the SAME 3D model the player met in the campus (same AvatarConfig from
+                    getChallengerAvatar, same makeHumanoid rig, same prop/outfit/hair), turned to face the
+                    hero. It is no longer mirrored with CSS: flipping a 3D figure would also flip its props.
+                    BattleFighter3D falls back to the mirrored 2D sprite only if WebGL is unavailable. */}
+                <BattleFighter3D avatar={opponentAvatar} id={opponentData.id} side="enemy" phase={enemyPhase} mood={enemyMood} initials={opponentInitial} />
               </div>
             </div>
             {/* Impact burst: a small spark that pops where the hit lands, then fades.
@@ -12780,6 +14219,159 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
   /* =====================================================================================
   * APP CONTAINER
   * ===================================================================================== */
+  /**
+   * App-level guard for the immersive (campus / briefing / battle) flow. Always mounted, so it
+   * owns the things that must not depend on which sub-screen is showing:
+   *  - landscape: re-asserts screen.orientation.lock('landscape') whenever the page comes
+   *    back (visibilitychange / pageshow / focus / fullscreenchange). The browser drops the lock
+   *    when fullscreen is lost, which is exactly what an app switch does on Android.
+   *  - fallback: where the lock is impossible (iOS Safari has no orientation lock and no
+   *    fullscreen for non-video) or was dropped, a portrait phone gets a rotate prompt instead
+   *    of a squashed game; when only fullscreen was lost, a small non-blocking pill offers a
+   *    one-tap return (requestFullscreen needs a user gesture, so it can't be automatic).
+   *  - audio: suspends the shared AudioContext while hidden and resumes it on return / next tap.
+   *  - reports `paused` (hidden or portrait-blocked) so the Battle timer doesn't burn down.
+   * Desktop browsers render nothing.
+   */
+  function GameSessionGuard({ active, onPausedChange }: { active: boolean; onPausedChange?: (paused: boolean) => void }) {
+    const [touch] = useState<boolean>(() => isTouchPrimaryDevice());
+    const [portrait, setPortrait] = useState<boolean>(() => isPortraitViewport());
+    const [hidden, setHidden] = useState<boolean>(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+    const [lockWorks, setLockWorks] = useState<boolean | null>(null);
+    const [fsLost, setFsLost] = useState(false);
+    const onPausedChangeRef = useRef(onPausedChange);
+    onPausedChangeRef.current = onPausedChange;
+
+    // Orientation tracking. matchMedia + resize + orientationchange + visualViewport, plus
+    // delayed re-reads because iOS reports stale innerWidth/innerHeight for a moment after rotating.
+    useEffect(() => {
+      const timers: number[] = [];
+      const update = () => setPortrait(isPortraitViewport());
+      const updateSettled = () => {
+        update();
+        [250, 600].forEach((ms) => timers.push(window.setTimeout(update, ms)));
+      };
+      const mq = window.matchMedia?.('(orientation: portrait)');
+      const legacyMq = mq as (MediaQueryList & { addListener?: (cb: () => void) => void; removeListener?: (cb: () => void) => void }) | undefined;
+      if (mq?.addEventListener) mq.addEventListener('change', updateSettled);
+      else legacyMq?.addListener?.(updateSettled);
+      window.addEventListener('resize', update);
+      window.addEventListener('orientationchange', updateSettled);
+      window.visualViewport?.addEventListener('resize', update);
+      const so = window.screen?.orientation;
+      so?.addEventListener?.('change', updateSettled);
+      update();
+      return () => {
+        if (mq?.removeEventListener) mq.removeEventListener('change', updateSettled);
+        else legacyMq?.removeListener?.(updateSettled);
+        window.removeEventListener('resize', update);
+        window.removeEventListener('orientationchange', updateSettled);
+        window.visualViewport?.removeEventListener('resize', update);
+        so?.removeEventListener?.('change', updateSettled);
+        timers.forEach((t) => window.clearTimeout(t));
+      };
+    }, []);
+
+    // Visibility + audio. One listener pair for the whole app.
+    useEffect(() => {
+      const onVisibility = () => {
+        const isHidden = document.visibilityState === 'hidden';
+        setHidden(isHidden);
+        if (isHidden) suspendGameAudio(); else resumeGameAudio();
+      };
+      const onShow = () => { setHidden(document.visibilityState === 'hidden'); resumeGameAudio(); };
+      const onHide = () => suspendGameAudio();
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('pageshow', onShow);
+      window.addEventListener('pagehide', onHide);
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('pageshow', onShow);
+        window.removeEventListener('pagehide', onHide);
+      };
+    }, []);
+
+    // iOS (and some Android) only let a suspended/interrupted AudioContext resume inside a
+    // user gesture, so the first tap after returning un-mutes the game.
+    useEffect(() => {
+      if (!active) return;
+      const onGesture = () => resumeGameAudio();
+      window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+      return () => window.removeEventListener('pointerdown', onGesture, { capture: true } as EventListenerOptions);
+    }, [active]);
+
+    // Re-assert the landscape lock on entry and every time the page returns.
+    useEffect(() => {
+      if (!active || !touch) return;
+      let cancelled = false;
+      let evalTimer = 0;
+      const reassert = async () => {
+        if (document.visibilityState === 'hidden') return;
+        const ok = await tryLockLandscape();
+        if (cancelled) return;
+        setLockWorks(ok);
+        // Give an in-flight requestFullscreen() (fired by the Enter button) time to land
+        // before deciding fullscreen is "lost".
+        window.clearTimeout(evalTimer);
+        evalTimer = window.setTimeout(() => { if (!cancelled) setFsLost(fullscreenSupported() && !isFullscreenNow()); }, 700);
+      };
+      void reassert();
+      document.addEventListener('visibilitychange', reassert);
+      window.addEventListener('pageshow', reassert);
+      window.addEventListener('focus', reassert);
+      document.addEventListener('fullscreenchange', reassert);
+      document.addEventListener('webkitfullscreenchange', reassert);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(evalTimer);
+        document.removeEventListener('visibilitychange', reassert);
+        window.removeEventListener('pageshow', reassert);
+        window.removeEventListener('focus', reassert);
+        document.removeEventListener('fullscreenchange', reassert);
+        document.removeEventListener('webkitfullscreenchange', reassert);
+      };
+    }, [active, touch]);
+
+    // The fullscreen hint is a transient nudge, not a fixture: left up, it would sit over the bottom
+    // of briefing/dialogue panels and cover their primary buttons. It re-appears on the next return.
+    useEffect(() => {
+      if (!fsLost) return;
+      const t = window.setTimeout(() => setFsLost(false), 7000);
+      return () => window.clearTimeout(t);
+    }, [fsLost]);
+
+    const blocked = active && touch && portrait;
+    const paused = active && (hidden || blocked);
+    useEffect(() => { onPausedChangeRef.current?.(paused); }, [paused]);
+    useEffect(() => () => { onPausedChangeRef.current?.(false); }, []);
+
+    if (!active || !touch) return null;
+    const goLandscape = () => { resumeGameAudio(); void enterImmersiveBattle().then(() => setFsLost(fullscreenSupported() && !isFullscreenNow())); };
+    return (
+      <>
+        {blocked && (
+          <div className="rotate-overlay" role="alertdialog" aria-live="assertive" aria-label="Rotate your device to landscape">
+            <div className="rotate-overlay-card">
+              <div className="rotate-overlay-icon" aria-hidden="true">
+                <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="19" y="6" width="26" height="52" rx="5" />
+                  <line x1="28" y1="51" x2="36" y2="51" />
+                </svg>
+              </div>
+              <strong>Rotate your device</strong>
+              <span>DERIOUX is played in landscape. Turn your phone sideways to continue — the game is paused and your progress is exactly where you left it.</span>
+              {lockWorks !== false && <button type="button" className="rotate-overlay-btn" onClick={goLandscape}>Switch to landscape</button>}
+              {lockWorks === false && <small>This browser can't lock the screen orientation. If it doesn't turn on its own, switch off your device's rotation lock and turn the phone sideways.</small>}
+            </div>
+          </div>
+        )}
+        {!blocked && fsLost && (
+          <button type="button" className="fs-resume-pill" onClick={goLandscape}>Tap to return to fullscreen</button>
+        )}
+      </>
+    );
+  }
+
   function App() {
     // `authUser` is Firebase's own signed-in user object (or null when logged out).
     // `authLoading` covers the brief window on first load while Firebase checks whether
@@ -12927,6 +14519,55 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
     const [talkingNpc, setTalkingNpc] = useState<CampusNpc | null>(null);
     const [npcFirstVisit, setNpcFirstVisit] = useState(false);
     const [questReturnPosition, setQuestReturnPosition] = useState<CampusReturnPosition | null>(null);
+    // True while the rotate prompt is up or the page is hidden — pauses the Battle timer.
+    const [guardPaused, setGuardPaused] = useState(false);
+
+    // ---- Session recovery -------------------------------------------------------------
+    // XP / level / discoveries come back from Firestore on reload; this restores *where the
+    // player was* (screen, stage, which NPC/challenger, and — inside CampusExplorer — the live
+    // position + camera). Runs once per sign-in, before first paint of the shell (layout effect),
+    // so there is no flash of the dashboard.
+    const sessionRestoredRef = useRef(false);
+    const skipNextPersistRef = useRef(false);
+    useLayoutEffect(() => {
+      if (!authUser || accountLoading || !accountData || sessionRestoredRef.current) return;
+      sessionRestoredRef.current = true;
+      const snap = readSessionSnapshot(authUser.uid);
+      if (!snap) return;
+      const challenger = snap.foundChallengerId ? (CAMPUS_CHALLENGERS.find((c) => c.id === snap.foundChallengerId) ?? null) : null;
+      const npc = snap.talkingNpcId ? (CAMPUS_NPCS.find((n) => n.id === snap.talkingNpcId) ?? null) : null;
+      let stage: QuestStage = snap.screen === 'quests' ? snap.questStage : 'list';
+      // A battle's question-by-question state lives inside <Battle> and is not recoverable, so a
+      // reload mid-battle returns to that challenger's briefing (never silently restarts the run).
+      if (stage === 'battle') stage = challenger ? 'briefing' : 'roaming';
+      if (stage === 'briefing' && !challenger) stage = 'roaming';
+      if (stage === 'conversation' && !npc) stage = 'roaming';
+      skipNextPersistRef.current = true;
+      setScreen(snap.screen);
+      setFoundChallenger(stage === 'briefing' ? challenger : null);
+      setTalkingNpc(stage === 'conversation' ? npc : null);
+      setNpcFirstVisit(snap.npcFirstVisit);
+      setQuestReturnPosition(snap.returnPosition);
+      setQuestStage(stage);
+    }, [authUser, accountLoading, accountData]);
+
+    useEffect(() => {
+      if (!authUser || !sessionRestoredRef.current) return;
+      if (skipNextPersistRef.current) { skipNextPersistRef.current = false; return; }
+      writeSessionSnapshot({
+        uid: authUser.uid, screen, questStage,
+        foundChallengerId: foundChallenger?.id ?? null, talkingNpcId: talkingNpc?.id ?? null,
+        npcFirstVisit, returnPosition: questReturnPosition, savedAt: Date.now(),
+      });
+    }, [authUser, screen, questStage, foundChallenger, talkingNpc, npcFirstVisit, questReturnPosition]);
+
+    // Signed out (and auth has finished resolving — authUser is also null during the initial
+    // load, which must NOT wipe the snapshot): forget the session so the next sign-in starts clean.
+    useEffect(() => {
+      if (authLoading || authUser) return;
+      sessionRestoredRef.current = false;
+      clearGameSession();
+    }, [authLoading, authUser]);
 
     // ---------------------------------------------------------------------------------
     // First-entry campus tutorial. `tutorialStarted` records that this account has already
@@ -13188,9 +14829,26 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
       }
     }, [isImmersiveQuest]);
 
+    // While immersive: stop the browser's pull-to-refresh / rubber-band overscroll (a swipe-down
+    // on the look layer would otherwise reload the page and throw the session away).
+    const isImmersiveQuestRef = useRef(isImmersiveQuest);
+    isImmersiveQuestRef.current = isImmersiveQuest;
+    useEffect(() => {
+      const cls = 'derioux-immersive';
+      document.documentElement.classList.toggle(cls, isImmersiveQuest);
+      document.body.classList.toggle(cls, isImmersiveQuest);
+      return () => {
+        document.documentElement.classList.remove(cls);
+        document.body.classList.remove(cls);
+      };
+    }, [isImmersiveQuest]);
+
     useEffect(() => {
       const handleFullscreenChange = () => {
-        if (!document.fullscreenElement) {
+        // Only release the orientation lock when we're really leaving the immersive flow. If the
+        // OS merely dropped fullscreen mid-game (app switch), keep our intent so <GameSessionGuard>
+        // can restore it instead of the lock being thrown away here.
+        if (!document.fullscreenElement && !isImmersiveQuestRef.current) {
           try {
             const orientation = window.screen?.orientation as (ScreenOrientation & { unlock?: () => void }) | undefined;
             orientation?.unlock?.();
@@ -13597,12 +15255,14 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
               {screen === 'quests' && questStage === 'roaming' && (
                 <CampusExplorer
                   initialPosition={questReturnPosition}
+                  sessionScope={authUser?.uid}
                   savedPosition={game.lastPosition ?? null}
                   onSavePosition={saveCampusPosition}
                   level={getLevelInfo(game.xp).level}
                   strand={profile.strand}
                   avatar={profile.avatar}
                   defeatedIds={defeatedChallengerIds}
+                  acceptedIds={game.acceptedChallengerIds ?? []}
                   discoveredChallengerIds={game.discoveredChallengerIds ?? []}
                   discoveredNoteIds={game.discoveredNoteIds ?? []}
                   discoveredGuideIds={game.discoveredGuideIds ?? []}
@@ -13637,10 +15297,18 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
                 <NpcConversation npc={talkingNpc} strand={profile.strand} firstVisit={npcFirstVisit} onClose={() => { setTalkingNpc(null); setQuestStage('roaming'); }} />
               )}
               {screen === 'quests' && questStage === 'briefing' && foundChallenger && (
-                <QuestBriefing challenger={foundChallenger} playerLevel={getLevelInfo(game.xp).level} strand={profile.strand} bestScore={(game.challengerScores ?? {})[foundChallenger.id]} onAccept={() => setQuestStage('battle')} onLeave={() => { setFoundChallenger(null); setQuestStage('roaming'); }} />
+                <QuestBriefing challenger={foundChallenger} playerLevel={getLevelInfo(game.xp).level} strand={profile.strand} bestScore={(game.challengerScores ?? {})[foundChallenger.id]} status={defeatedChallengerIds.includes(foundChallenger.id) ? 'done' : (game.acceptedChallengerIds ?? []).includes(foundChallenger.id) ? 'active' : 'available'} onAccept={() => {
+                  const acceptedId = foundChallenger.id;
+                  updateAccountData((acc) => {
+                    const accepted = acc.game.acceptedChallengerIds ?? [];
+                    if (accepted.includes(acceptedId)) return acc;
+                    return { ...acc, game: { ...acc.game, acceptedChallengerIds: [...accepted, acceptedId] } };
+                  });
+                  setQuestStage('battle');
+                }} onLeave={() => { setFoundChallenger(null); setQuestStage('roaming'); }} />
               )}
               {screen === 'quests' && questStage === 'battle' && (
-                <Battle profile={profile} opponent={foundChallenger} soundEnabled={game.preferences.sound} timerPaused={tutorialStep !== 'inactive'} onExit={() => { setFoundChallenger(null); setQuestStage('roaming'); }} onComplete={completeBattle} />
+                <Battle profile={profile} opponent={foundChallenger} soundEnabled={game.preferences.sound} timerPaused={tutorialStep !== 'inactive' || guardPaused} onExit={() => { setFoundChallenger(null); setQuestStage('roaming'); }} onComplete={completeBattle} />
               )}
               {screen === 'shop' && <Shop coins={game.coins} owned={game.owned} equipped={game.equipped} buyItem={buyItem} equipItem={equipItem} quests={game.quests} />}
               {screen === 'achievements' && <AchievementsView quests={game.quests} studyMinutes={game.studyMinutes} owned={game.owned} />}
@@ -13669,6 +15337,7 @@ if (typeof document !== 'undefined' && !document.getElementById('derioux-font-pr
             </div>
           </div>
           <Toasts items={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} onClearAll={() => setToasts([])} />
+          <GameSessionGuard active={isImmersiveQuest} onPausedChange={setGuardPaused} />
           {tutorialStep !== 'inactive' && (
             <TutorialCoach
               step={tutorialStep}
